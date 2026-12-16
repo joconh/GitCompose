@@ -36,7 +36,7 @@ Needed before the sync status can be trusted.
 - [x] Persistent state outside the Git clone (SQLite is the proposal)
 - [x] Record every deploy: commit, trigger, times, result, output with secrets removed
 - [x] Retry failed deploys with backoff, also after the agent restarts
-- [ ] Recreate containers when mounted files change
+- [x] Recreate containers when mounted files change
 - [ ] Escape notification text (Telegram Markdown may reject names with `_`)
 - [ ] Report duplicate service names
 - [ ] Recover interrupted migrations; check free disk space first

@@ -193,3 +193,37 @@ async fn deploys_started_by_a_sync_are_recorded_as_such() {
         git_compose_domain::deploy::Trigger::Sync
     );
 }
+
+fn recreated(world: &World) -> Vec<bool> {
+    world.with(|s| s.recreated.clone())
+}
+
+#[tokio::test]
+async fn a_changed_mounted_file_recreates_the_service() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.with(|s| s.changed_files = vec!["web/nginx.conf".into()]);
+    world.synchronizer().run().await.unwrap();
+    assert_eq!(recreated(&world), [true]);
+}
+
+#[tokio::test]
+async fn a_changed_compose_file_alone_does_not() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.with(|s| s.changed_files = vec!["web/docker-compose.yml".into()]);
+    world.synchronizer().run().await.unwrap();
+    assert_eq!(recreated(&world), [false]);
+}
+
+#[tokio::test]
+async fn only_the_service_whose_file_changed_is_recreated() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.add_service("api", "b");
+    world
+        .with(|s| s.changed_files = vec!["web/nginx.conf".into(), "api/docker-compose.yml".into()]);
+    world.synchronizer().run().await.unwrap();
+    // Deployed in the order the catalog lists them: web, then api.
+    assert_eq!(recreated(&world), [true, false]);
+}

@@ -39,6 +39,9 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX retries_by_time ON retries (due);
 ",
+    "
+    ALTER TABLE retries ADD COLUMN recreate INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 pub struct SqliteStore {
@@ -188,10 +191,12 @@ impl DeployHistory for SqliteStore {
 fn retry_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingRetry> {
     let failures: i64 = row.get(1)?;
     let due: String = row.get(2)?;
+    let recreate: i64 = row.get(3)?;
     Ok(PendingRetry {
         service: row.get(0)?,
         failures: u32::try_from(failures).map_err(|e| conversion(e.to_string()))?,
         due: time(&due)?,
+        recreate: recreate != 0,
     })
 }
 
@@ -200,8 +205,9 @@ impl RetryQueue for SqliteStore {
     async fn get(&self, service: &str) -> Result<Option<PendingRetry>> {
         let service = service.to_string();
         self.with(move |connection| {
-            let mut statement = connection
-                .prepare("SELECT service, failures, due FROM retries WHERE service = ?1")?;
+            let mut statement = connection.prepare(
+                "SELECT service, failures, due, recreate FROM retries WHERE service = ?1",
+            )?;
             let mut rows = statement.query_map(params![service], retry_from)?;
             rows.next().transpose()
         })
@@ -213,9 +219,15 @@ impl RetryQueue for SqliteStore {
         self.with(move |connection| {
             connection
                 .execute(
-                    "INSERT INTO retries (service, failures, due) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (service) DO UPDATE SET failures = ?2, due = ?3",
-                    params![retry.service, i64::from(retry.failures), text(retry.due)],
+                    "INSERT INTO retries (service, failures, due, recreate) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (service) DO UPDATE SET
+                        failures = ?2, due = ?3, recreate = ?4",
+                    params![
+                        retry.service,
+                        i64::from(retry.failures),
+                        text(retry.due),
+                        i64::from(retry.recreate)
+                    ],
                 )
                 .map(|_| ())
         })
@@ -235,7 +247,7 @@ impl RetryQueue for SqliteStore {
     async fn due(&self, now: DateTime<Utc>) -> Result<Vec<PendingRetry>> {
         self.with(move |connection| {
             let mut statement = connection.prepare(
-                "SELECT service, failures, due FROM retries WHERE due <= ?1 ORDER BY due, service",
+                "SELECT service, failures, due, recreate FROM retries WHERE due <= ?1 ORDER BY due, service",
             )?;
             statement
                 .query_map(params![text(now)], retry_from)?

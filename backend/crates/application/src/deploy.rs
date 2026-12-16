@@ -58,6 +58,13 @@ impl Deployer {
     }
 
     pub async fn deploy_as(&self, name: &str, trigger: Trigger) -> Result<()> {
+        self.deploy_with(name, trigger, false).await
+    }
+
+    /// `recreate` replaces the containers even if the compose file is
+    /// unchanged. It is also done when an earlier deploy asked for it and
+    /// failed, so that it is never lost.
+    pub async fn deploy_with(&self, name: &str, trigger: Trigger, recreate: bool) -> Result<()> {
         let service = find_service(self.deps.catalog.as_ref(), name).await?;
         let lock = self
             .locks
@@ -79,7 +86,15 @@ impl Deployer {
         }
 
         let started = self.deps.clock.now();
-        let (result, printed) = self.deploy_locked(&service).await;
+        let owed = match self.deps.retries.get(name).await {
+            Ok(pending) => pending.is_some_and(|p| p.recreate),
+            Err(error) => {
+                tracing::warn!(service = name, %error, "could not read the retry queue");
+                false
+            }
+        };
+        let recreate = recreate || owed;
+        let (result, printed) = self.deploy_locked(&service, recreate).await;
         let (outcome, output) = match &result {
             Ok(()) => (Outcome::Succeeded, printed),
             Err(error) if printed.is_empty() => (Outcome::Failed, error.to_string()),
@@ -95,7 +110,7 @@ impl Deployer {
                     .await
             }
             Err(error) => {
-                let next = self.plan_retry(name).await;
+                let next = self.plan_retry(name, recreate).await;
                 self.deps
                     .notifier
                     .failure(&format!("Deployment failed for `{name}`:\n{error}\n{next}"))
@@ -114,7 +129,7 @@ impl Deployer {
 
     /// Queues the next attempt after a failure, or gives up. Returns a line
     /// for the notification saying which.
-    async fn plan_retry(&self, name: &str) -> String {
+    async fn plan_retry(&self, name: &str, recreate: bool) -> String {
         let before = match self.deps.retries.get(name).await {
             Ok(pending) => pending.map_or(0, |p| p.failures),
             Err(error) => {
@@ -134,6 +149,7 @@ impl Deployer {
             service: name.into(),
             failures,
             due,
+            recreate,
         };
         match self.deps.retries.schedule(&retry).await {
             Ok(()) => {
@@ -187,7 +203,11 @@ impl Deployer {
     }
 
     /// The result, and what compose printed with the secrets hidden.
-    async fn deploy_locked(&self, service: &ServiceDefinition) -> (Result<()>, String) {
+    async fn deploy_locked(
+        &self,
+        service: &ServiceDefinition,
+        recreate: bool,
+    ) -> (Result<()>, String) {
         // Secrets first: nothing may be migrated if the deploy cannot follow.
         let injection = match self.resolve_secrets(service).await {
             Ok(injection) => injection,
@@ -206,7 +226,7 @@ impl Deployer {
             .iter()
             .flat_map(|i| i.variables.iter().map(|(_, value)| value.clone()))
             .collect();
-        match self.deps.compose.up(service, injection).await {
+        match self.deps.compose.up(service, injection, recreate).await {
             Err(error) => (Err(error), String::new()),
             Ok(run) => {
                 let known: Vec<&str> = secrets.iter().map(String::as_str).collect();

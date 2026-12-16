@@ -45,6 +45,8 @@ pub struct State {
     /// What `compose up` prints.
     pub compose_output: String,
     pub retries: Vec<PendingRetry>,
+    /// Whether each `compose up` was told to recreate.
+    pub recreated: Vec<bool>,
 }
 
 #[derive(Default, Clone)]
@@ -314,8 +316,12 @@ impl ComposeRunner for World {
         &self,
         service: &ServiceDefinition,
         injection: Option<Injection>,
+        force_recreate: bool,
     ) -> Result<ComposeRun> {
-        self.with(|s| s.uploaded.push(injection));
+        self.with(|s| {
+            s.uploaded.push(injection);
+            s.recreated.push(force_recreate);
+        });
         let delay = self.with(|s| s.up_takes);
         tokio::time::sleep(delay).await;
         let failure = self
