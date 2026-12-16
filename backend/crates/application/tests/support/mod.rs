@@ -42,6 +42,8 @@ pub struct State {
     /// Keeps log streams open after their lines.
     pub follow_logs: bool,
     pub records: Vec<DeployRecord>,
+    /// What `compose up` prints.
+    pub compose_output: String,
 }
 
 #[derive(Default, Clone)]
@@ -307,11 +309,22 @@ impl SystemMaintenance for World {
 
 #[async_trait]
 impl ComposeRunner for World {
-    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()> {
+    async fn up(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<ComposeRun> {
         self.with(|s| s.uploaded.push(injection));
         let delay = self.with(|s| s.up_takes);
         tokio::time::sleep(delay).await;
-        self.record(format!("up {}", service.name))
+        let failure = self
+            .record(format!("up {}", service.name))
+            .err()
+            .map(|e| e.to_string());
+        Ok(ComposeRun {
+            output: self.with(|s| s.compose_output.clone()),
+            failure,
+        })
     }
 }
 

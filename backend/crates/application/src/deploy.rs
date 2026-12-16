@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
+use git_compose_domain::deploy::{
+    DeployRecord, MAX_OUTPUT, Outcome, Trigger, scrub, truncate_tail,
+};
 use git_compose_domain::secrets::{externalize, find_placeholders};
 
 use crate::error::{Error, Result};
@@ -76,10 +78,11 @@ impl Deployer {
         }
 
         let started = self.deps.clock.now();
-        let result = self.deploy_locked(&service).await;
+        let (result, printed) = self.deploy_locked(&service).await;
         let (outcome, output) = match &result {
-            Ok(()) => (Outcome::Succeeded, String::new()),
-            Err(error) => (Outcome::Failed, error.to_string()),
+            Ok(()) => (Outcome::Succeeded, printed),
+            Err(error) if printed.is_empty() => (Outcome::Failed, error.to_string()),
+            Err(error) => (Outcome::Failed, format!("{printed}\n\n{error}")),
         };
         self.remember(name, trigger, started, outcome, output).await;
         match &result {
@@ -137,13 +140,37 @@ impl Deployer {
         Error::Unavailable(reason.into())
     }
 
-    async fn deploy_locked(&self, service: &ServiceDefinition) -> Result<()> {
+    /// The result, and what compose printed with the secrets hidden.
+    async fn deploy_locked(&self, service: &ServiceDefinition) -> (Result<()>, String) {
         // Secrets first: nothing may be migrated if the deploy cannot follow.
-        let injection = self.resolve_secrets(service).await?;
-        if let Some(plan) = self.deps.migrator.plan(service).await? {
-            self.deps.migrator.run(&plan).await?;
+        let injection = match self.resolve_secrets(service).await {
+            Ok(injection) => injection,
+            Err(error) => return (Err(error), String::new()),
+        };
+        let planned = match self.deps.migrator.plan(service).await {
+            Ok(plan) => plan,
+            Err(error) => return (Err(error), String::new()),
+        };
+        if let Some(plan) = planned
+            && let Err(error) = self.deps.migrator.run(&plan).await
+        {
+            return (Err(error), String::new());
         }
-        self.deps.compose.up(service, injection).await
+        let secrets: Vec<String> = injection
+            .iter()
+            .flat_map(|i| i.variables.iter().map(|(_, value)| value.clone()))
+            .collect();
+        match self.deps.compose.up(service, injection).await {
+            Err(error) => (Err(error), String::new()),
+            Ok(run) => {
+                let known: Vec<&str> = secrets.iter().map(String::as_str).collect();
+                let printed = truncate_tail(&scrub(&run.output, &known), MAX_OUTPUT);
+                match run.failure {
+                    None => (Ok(()), printed),
+                    Some(reason) => (Err(Error::External(reason)), printed),
+                }
+            }
+        }
     }
 
     /// The compose file with its secrets taken out, or `None` if it has none.

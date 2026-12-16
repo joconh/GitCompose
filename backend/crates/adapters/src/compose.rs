@@ -8,7 +8,7 @@ use std::process::Stdio;
 
 use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::{ComposeRunner, Injection, ServiceDefinition};
+use git_compose_application::ports::{ComposeRun, ComposeRunner, Injection, ServiceDefinition};
 use tokio::process::Command;
 
 use crate::catalog::INJECTED_FILE;
@@ -55,7 +55,11 @@ impl Drop for PrivateFile {
 
 #[async_trait]
 impl ComposeRunner for ComposeCli {
-    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()> {
+    async fn up(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<ComposeRun> {
         let original = Path::new(&service.compose_path);
         let directory = original
             .parent()
@@ -80,18 +84,22 @@ impl ComposeRunner for ComposeCli {
             command.env(name, value);
         }
         let output = command.output().await.map_err(external)?;
-        if output.status.success() {
-            return Ok(());
-        }
-        // Logged but not returned: it may echo values, and errors are sent out.
-        tracing::error!(
-            service = %service.name,
-            stderr = %String::from_utf8_lossy(&output.stderr),
-            "docker compose failed"
+        // Compose reports progress on stderr, so both streams matter.
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
-        Err(Error::External(format!(
-            "docker compose failed ({})",
-            output.status
-        )))
+        let failure = (!output.status.success())
+            .then(|| format!("docker compose failed ({})", output.status));
+        if failure.is_some() {
+            // The output is kept by the caller, after scrubbing; it is not
+            // part of the message, which is sent out.
+            tracing::error!(service = %service.name, "docker compose failed");
+        }
+        Ok(ComposeRun {
+            output: printed,
+            failure,
+        })
     }
 }

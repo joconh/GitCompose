@@ -72,7 +72,7 @@ async fn awkward_secrets_reach_the_container_exactly_as_stored() {
         directory: PROJECT.into(),
         compose_path: file.to_str().unwrap().into(),
     };
-    ComposeCli::new("docker")
+    let run = ComposeCli::new("docker")
         .up(
             &service,
             Some(Injection {
@@ -82,6 +82,7 @@ async fn awkward_secrets_reach_the_container_exactly_as_stored() {
         )
         .await
         .unwrap();
+    assert_eq!(run.failure, None, "{}", run.output);
 
     let inspect = Command::new("docker")
         .args([
