@@ -1,0 +1,93 @@
+import { describe, it, expect, vi } from 'vitest'
+import { apiV1 } from '../apiV1'
+
+const client = (data: unknown = {}) => ({
+  get: vi.fn().mockResolvedValue({ data }),
+  post: vi.fn().mockResolvedValue({ data }),
+  delete: vi.fn().mockResolvedValue({ data }),
+})
+const api = (http = client(), onUnauthorized = vi.fn()) => apiV1(http, onUnauthorized)
+const rejected = (status: number, message: string) =>
+  ({ message: 'Request failed', response: { status, data: { error: { code: 'x', message } } } })
+
+describe('API v1 adapter', () => {
+  it('maps the status', async () => {
+    const http = client({ version: '1.1.0', is_running: true, last_sync: 't', last_commit: { hash: 'abc', message: 'm' } })
+    await expect(api(http).services.getStatus()).resolves.toEqual(
+      { version: '1.1.0', isRunning: true, lastSync: 't', lastCommitHash: 'abc', lastCommitMessage: 'm' })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/status')
+  })
+
+  it('maps a status before the first sync', async () => {
+    await expect(api(client({ version: '1.1.0', is_running: false })).services.getStatus()).resolves.toEqual(
+      { version: '1.1.0', isRunning: false, lastSync: null, lastCommitHash: null, lastCommitMessage: null })
+  })
+
+  it('maps services, containers and secrets', async () => {
+    await expect(api(client([{ name: 'web', status: 'running' }])).services.listServices())
+      .resolves.toEqual([{ name: 'web', status: 'running', lastUpdated: null }])
+
+    const http = client([{ id: '1', name: 'c', status: 'healthy', state: 'running', uptime: '1m',
+      image: 'i', ports: '', created: '', migration_enabled: true }])
+    const [container] = await api(http).inspector.listContainers('a b')
+    expect(container?.migrationEnabled).toBe(true)
+    expect(http.get).toHaveBeenCalledWith('/api/v1/services/a%20b/containers')
+
+    await expect(api(client([{ placeholder: '<bw:a:b>', item_id: 'a', field: 'b', status: 'found' }]))
+      .inspector.auditSecrets('web')).resolves.toEqual(
+      [{ placeholder: '<bw:a:b>', itemId: 'a', field: 'b', status: 'found', error: null }])
+  })
+
+  it('uses the v1 routes for changes', async () => {
+    const http = client()
+    const gateways = api(http)
+    await gateways.services.sync()
+    await gateways.services.deploy('web')
+    await gateways.containers.perform('abc', 'restart')
+    await gateways.backups.deleteBackup('web', 'data_bkp_1')
+    await gateways.auth.login('t')
+    await gateways.auth.logout()
+    expect(http.post.mock.calls).toEqual([
+      ['/api/v1/sync'],
+      ['/api/v1/services/web/deployments'],
+      ['/api/v1/containers/abc/restart'],
+      ['/api/v1/session', { token: 't' }],
+    ])
+    expect(http.delete.mock.calls).toEqual(
+      [['/api/v1/services/web/backups/data_bkp_1'], ['/api/v1/session']])
+  })
+
+  it('maps disk usage and prune, passing the volume choice', async () => {
+    const usage = { images: { count: 1, bytes: 2 }, containers: { count: 0, bytes: 0 }, volumes: { count: 0, bytes: 0 } }
+    await expect(api(client(usage)).system.getDiskUsage()).resolves.toEqual(usage)
+
+    const http = client({ reclaimed_bytes: 9, deleted_images: 2, deleted_containers: 0,
+      deleted_networks: 1, deleted_volumes: 0, build_cache_bytes: 3 })
+    await expect(api(http).system.prune(true)).resolves.toEqual({
+      reclaimedBytes: 9, deletedImages: 2, deletedContainers: 0,
+      deletedNetworks: 1, deletedVolumes: 0, buildCacheBytes: 3,
+    })
+    expect(http.post).toHaveBeenCalledWith('/api/v1/system/prune', { include_volumes: true })
+  })
+
+  it('surfaces the server message and reports a lost session', async () => {
+    const http = client()
+    const onUnauthorized = vi.fn()
+    http.post.mockRejectedValue(rejected(502, 'compose failed'))
+    await expect(api(http, onUnauthorized).services.deploy('web')).rejects.toThrow('compose failed')
+    expect(onUnauthorized).not.toHaveBeenCalled()
+
+    http.get.mockRejectedValue(rejected(401, 'Authentication required'))
+    await expect(api(http, onUnauthorized).services.listServices()).rejects.toThrow()
+    expect(onUnauthorized).toHaveBeenCalled()
+  })
+
+  it('answers whether there is a session without signalling a loss', async () => {
+    const onUnauthorized = vi.fn()
+    await expect(api(client(), onUnauthorized).auth.hasSession()).resolves.toBe(true)
+    const http = client()
+    http.get.mockRejectedValue(rejected(401, 'no'))
+    await expect(api(http, onUnauthorized).auth.hasSession()).resolves.toBe(false)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+})

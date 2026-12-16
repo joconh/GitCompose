@@ -1,0 +1,207 @@
+//! Interfaces the use cases need from the outside world. Each is small so that
+//! a consumer depends only on what it calls.
+
+use std::collections::{BTreeMap, HashMap};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use futures::stream::BoxStream;
+use git_compose_domain::container::ContainerSnapshot;
+use git_compose_domain::secrets::VaultItem;
+use git_compose_domain::system::{DiskUsage, PruneReport};
+
+use crate::error::Result;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    pub hash: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Update {
+    /// Paths changed by the update, relative to the repository root.
+    pub changed_files: Vec<String>,
+}
+
+#[async_trait]
+pub trait GitRepository: Send + Sync {
+    /// Clones the repository if it is not there yet. True if it just did.
+    async fn ensure_cloned(&self) -> Result<bool>;
+    /// Fetches and fast-forwards. Fails rather than merging.
+    async fn update(&self) -> Result<Update>;
+    async fn head(&self) -> Result<Commit>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceDefinition {
+    pub name: String,
+    /// Relative to the repository root, `/` separated, empty for the root.
+    pub directory: String,
+    pub compose_path: String,
+}
+
+#[async_trait]
+pub trait ServiceCatalog: Send + Sync {
+    async fn list(&self) -> Result<Vec<ServiceDefinition>>;
+    async fn read_compose(&self, service: &ServiceDefinition) -> Result<String>;
+    /// The `image` of one entry under `services:` in the compose file.
+    async fn image_of(&self, service: &ServiceDefinition, key: &str) -> Result<Option<String>>;
+    /// Viewable files of the service directory, by relative path.
+    async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    /// Path on the host.
+    pub source: String,
+    /// Path inside the container.
+    pub destination: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuntimeContainer {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub created: String,
+    pub ports: Vec<String>,
+    pub labels: HashMap<String, String>,
+    pub snapshot: ContainerSnapshot,
+    pub mounts: Vec<Mount>,
+    pub env: HashMap<String, String>,
+    pub networks: Vec<String>,
+}
+
+#[async_trait]
+pub trait ContainerQuery: Send + Sync {
+    /// All containers, running or not, of a compose project.
+    async fn in_project(&self, project: &str) -> Result<Vec<RuntimeContainer>>;
+    /// Running containers carrying the label.
+    async fn running_with_label(&self, key: &str, value: &str) -> Result<Vec<RuntimeContainer>>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+#[async_trait]
+pub trait ContainerControl: Send + Sync {
+    async fn perform(&self, container_id: &str, action: ContainerAction) -> Result<()>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatsSample {
+    pub cpu_percent: f64,
+    pub memory: u64,
+    pub memory_limit: u64,
+}
+
+#[async_trait]
+pub trait ContainerStreams: Send + Sync {
+    async fn logs(&self, container_id: &str) -> Result<BoxStream<'static, Result<String>>>;
+    async fn stats(&self, container_id: &str) -> Result<BoxStream<'static, Result<StatsSample>>>;
+}
+
+#[async_trait]
+pub trait SystemMaintenance: Send + Sync {
+    async fn disk_usage(&self) -> Result<DiskUsage>;
+    async fn prune(&self, include_volumes: bool) -> Result<PruneReport>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainerSpec {
+    pub name: String,
+    pub image: String,
+    pub env: Vec<(String, String)>,
+    pub mounts: Vec<Mount>,
+    pub network: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecOutput {
+    pub exit_code: i64,
+    pub stderr: String,
+}
+
+/// A command run inside an existing container, without a shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exec {
+    pub container: String,
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// Short lived containers and commands, used while migrating a database.
+#[async_trait]
+pub trait ContainerWorkbench: Send + Sync {
+    async fn run(&self, spec: &ContainerSpec) -> Result<()>;
+    /// Stops and removes; succeeds if there is no such container.
+    async fn discard(&self, name: &str) -> Result<()>;
+    async fn exec(&self, command: &Exec) -> Result<ExecOutput>;
+    /// Streams the stdout of `from` into the stdin of `to`.
+    /// Fails if `from` exits non-zero; returns the outcome of `to`.
+    async fn pipe(&self, from: &Exec, to: &Exec) -> Result<ExecOutput>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryEntry {
+    pub name: String,
+    /// Human readable, for example `12M`.
+    pub size: String,
+}
+
+/// Directories on the Docker host, which the agent cannot reach directly.
+#[async_trait]
+pub trait HostDirectories: Send + Sync {
+    async fn list(&self, parent: &str) -> Result<Vec<DirectoryEntry>>;
+    async fn create_empty(&self, parent: &str, name: &str) -> Result<()>;
+    async fn rename(&self, parent: &str, from: &str, to: &str) -> Result<()>;
+    async fn remove(&self, parent: &str, name: &str) -> Result<()>;
+}
+
+/// A compose file whose secrets are passed as environment variables.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Injection {
+    /// Replaces the file on disk. Holds references, never secrets.
+    pub content: String,
+    /// Set for the `docker compose` process only.
+    pub variables: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for Injection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<_> = self.variables.iter().map(|(name, _)| name).collect();
+        f.debug_struct("Injection")
+            .field("content", &self.content)
+            .field("variables", &names)
+            .finish()
+    }
+}
+
+#[async_trait]
+pub trait ComposeRunner: Send + Sync {
+    /// `docker compose up`, with `injection` applied for the duration of the call.
+    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()>;
+}
+
+#[async_trait]
+pub trait SecretStore: Send + Sync {
+    /// Makes sure the vault is unlocked and up to date.
+    async fn refresh(&self) -> Result<()>;
+    async fn item(&self, name: &str) -> Result<Option<VaultItem>>;
+}
+
+#[async_trait]
+pub trait Notifier: Send + Sync {
+    /// Best effort: delivery problems must not fail the operation.
+    async fn success(&self, message: &str);
+    async fn failure(&self, message: &str);
+}
+
+pub trait Clock: Send + Sync {
+    fn now(&self) -> DateTime<Utc>;
+}

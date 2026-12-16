@@ -1,0 +1,35 @@
+//! Use cases and the ports they depend on.
+
+pub mod error;
+pub mod ports;
+
+mod backups;
+mod deploy;
+mod inspect;
+mod migrate;
+mod sync;
+
+pub use backups::{Backup, Backups};
+pub use deploy::Deployer;
+pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
+pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
+pub use sync::{SyncStatus, Synchronizer};
+
+use ports::{ServiceCatalog, ServiceDefinition};
+
+/// Compose names a project after its directory, lowercased.
+fn project_name(service: &str) -> String {
+    service.to_lowercase()
+}
+
+async fn find_service(
+    catalog: &dyn ServiceCatalog,
+    name: &str,
+) -> error::Result<ServiceDefinition> {
+    catalog
+        .list()
+        .await?
+        .into_iter()
+        .find(|s| s.name == name)
+        .ok_or_else(|| error::Error::NotFound(format!("Service {name}")))
+}

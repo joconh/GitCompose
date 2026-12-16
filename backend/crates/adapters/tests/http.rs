@@ -1,0 +1,421 @@
+//! The API over in-memory ports.
+#[path = "../../application/tests/support/mod.rs"]
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode, header};
+use futures::StreamExt;
+use git_compose_adapters::http::{ApiState, AuthConfig, router};
+use git_compose_application::Deployer;
+use serde_json::{Value, json};
+use support::*;
+use tower::ServiceExt;
+
+const TOKEN: &str = "s3cr3t-token";
+
+fn app(world: &World) -> Router {
+    app_with(world, world.deployer())
+}
+
+fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
+    router(ApiState::new(
+        Arc::new(world.synchronizer()),
+        deployer,
+        Arc::new(world.inspector()),
+        Arc::new(world.backups()),
+        world.arc(),
+        world.arc(),
+        world.arc(),
+        AuthConfig {
+            admin_token: TOKEN.into(),
+            secure_cookie: false,
+            failure_delay: Duration::ZERO,
+        },
+    ))
+}
+
+fn request(method: Method, path: &str, cookie: Option<&str>, body: Option<Value>) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(path);
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    match body {
+        Some(body) => builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())),
+        None => builder.body(Body::empty()),
+    }
+    .unwrap()
+}
+
+async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn login(app: &Router) -> String {
+    let body = json!({ "token": TOKEN });
+    let response = app
+        .clone()
+        .oneshot(request(Method::POST, "/api/v1/session", None, Some(body)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.contains("HttpOnly"));
+    assert!(cookie.contains("SameSite=Strict"));
+    assert!(
+        !cookie.contains(TOKEN),
+        "the admin token must not be stored in the browser"
+    );
+    cookie.split(';').next().unwrap().to_string()
+}
+
+async fn get(app: &Router, cookie: &str, path: &str) -> (StatusCode, Value) {
+    send(app, request(Method::GET, path, Some(cookie), None)).await
+}
+
+async fn post(app: &Router, cookie: &str, path: &str) -> (StatusCode, Value) {
+    send(app, request(Method::POST, path, Some(cookie), None)).await
+}
+
+#[tokio::test]
+async fn everything_but_login_needs_a_session() {
+    let world = World::default();
+    let app = app(&world);
+    for (method, path) in [
+        (Method::GET, "/api/v1/session"),
+        (Method::GET, "/api/v1/status"),
+        (Method::GET, "/api/v1/services"),
+        (Method::POST, "/api/v1/sync"),
+        (Method::POST, "/api/v1/system/prune"),
+        (Method::POST, "/api/v1/services/web/deployments"),
+        (Method::DELETE, "/api/v1/services/web/backups/x"),
+        (Method::GET, "/api/v1/containers/abc/logs"),
+    ] {
+        for cookie in [None, Some("gc_session=forged")] {
+            let (status, body) = send(&app, request(method.clone(), path, cookie, None)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            assert_eq!(body["error"]["code"], "unauthorized");
+        }
+    }
+    assert!(world.events().is_empty());
+}
+
+#[tokio::test]
+async fn health_needs_no_session_and_reveals_nothing_else() {
+    let world = World::default();
+    let app = app(&world);
+    let (status, body) = send(&app, request(Method::GET, "/api/v1/health", None, None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "status": "ok" }));
+    // Only reading is open: anything else on the path is not a route.
+    let (status, _) = send(&app, request(Method::POST, "/api/v1/health", None, None)).await;
+    assert_ne!(status, StatusCode::OK);
+    assert!(world.events().is_empty());
+}
+
+#[tokio::test]
+async fn rejects_a_wrong_token() {
+    let app = app(&World::default());
+    let body = json!({ "token": "nope" });
+    let (status, _) = send(
+        &app,
+        request(Method::POST, "/api/v1/session", None, Some(body)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn logging_out_ends_the_session() {
+    let app = app(&World::default());
+    let cookie = login(&app).await;
+    assert_eq!(
+        get(&app, &cookie, "/api/v1/session").await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (status, _) = send(
+        &app,
+        request(Method::DELETE, "/api/v1/session", Some(&cookie), None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        get(&app, &cookie, "/api/v1/session").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn refuses_requests_from_another_origin() {
+    let world = World::default();
+    let app = app(&world);
+    let cookie = login(&app).await;
+    for (origin, expected) in [
+        ("https://evil.example", StatusCode::FORBIDDEN),
+        ("http://box:8000", StatusCode::OK),
+    ] {
+        let mut request = request(Method::POST, "/api/v1/sync", Some(&cookie), None);
+        request
+            .headers_mut()
+            .insert(header::HOST, "box:8000".parse().unwrap());
+        request
+            .headers_mut()
+            .insert(header::ORIGIN, origin.parse().unwrap());
+        assert_eq!(send(&app, request).await.0, expected, "{origin}");
+    }
+}
+
+#[tokio::test]
+async fn serves_status_services_and_inspection() {
+    let world = World::default();
+    world.add_service("web", "<bw:a:password>");
+    world.with(|s| s.containers = vec![container("web-1", "web", "running")]);
+    let app = app(&world);
+    let cookie = login(&app).await;
+
+    let (_, status) = get(&app, &cookie, "/api/v1/status").await;
+    assert_eq!(
+        status,
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "is_running": false,
+            "last_sync": null,
+            "last_commit": null
+        })
+    );
+    let (_, synced) = post(&app, &cookie, "/api/v1/sync").await;
+    assert_eq!(
+        synced["last_commit"],
+        json!({ "hash": "abc123", "message": "latest" })
+    );
+
+    let (_, services) = get(&app, &cookie, "/api/v1/services").await;
+    assert_eq!(
+        services,
+        json!([{ "name": "web", "status": "running", "last_updated": null }])
+    );
+    let (_, containers) = get(&app, &cookie, "/api/v1/services/web/containers").await;
+    assert_eq!(containers[0]["name"], "web-1");
+    assert_eq!(containers[0]["migration_enabled"], false);
+    let (_, files) = get(&app, &cookie, "/api/v1/services/web/files").await;
+    assert_eq!(files["docker-compose.yml"], "<bw:a:password>");
+    let (_, secrets) = get(&app, &cookie, "/api/v1/services/web/secrets").await;
+    assert_eq!(
+        secrets[0],
+        json!({
+            "placeholder": "<bw:a:password>", "item_id": "a", "field": "password",
+            "status": "missing", "error": "Item or field not found in Vault"
+        })
+    );
+}
+
+#[tokio::test]
+async fn maps_errors_to_status_codes() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.failing.push("up web".into()));
+    let app = app(&world);
+    let cookie = login(&app).await;
+
+    let (status, body) = get(&app, &cookie, "/api/v1/services/nope/files").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body["error"],
+        json!({ "code": "not_found", "message": "Service nope not found" })
+    );
+    let (status, _) = post(&app, &cookie, "/api/v1/services/web/deployments").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let (status, body) = send(
+        &app,
+        request(
+            Method::DELETE,
+            "/api/v1/services/web/backups/bad",
+            Some(&cookie),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["message"], "Invalid backup name format");
+    let (status, _) = post(&app, &cookie, "/api/v1/containers/abc/explode").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&app, &cookie, "/api/v1/nothing-here").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn controls_containers_and_prunes_volumes_only_on_request() {
+    let world = World::default();
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let (status, _) = post(&app, &cookie, "/api/v1/containers/abc/restart").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(world.happened("Restart abc"));
+
+    let (_, usage) = get(&app, &cookie, "/api/v1/system/usage").await;
+    assert_eq!(usage["images"], json!({ "count": 2, "bytes": 100 }));
+
+    for (body, expected) in [
+        (json!({}), false),
+        (json!({ "include_volumes": true }), true),
+    ] {
+        let (status, report) = send(
+            &app,
+            request(
+                Method::POST,
+                "/api/v1/system/prune",
+                Some(&cookie),
+                Some(body),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(report["reclaimed_bytes"], 15);
+        assert_eq!(report["deleted_images"], 3);
+        assert_eq!(world.with(|s| s.pruned_volumes), Some(expected));
+    }
+}
+
+#[tokio::test]
+async fn a_deploy_survives_the_client_going_away() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.up_takes = Duration::from_millis(200));
+    let app = app(&world);
+    let cookie = login(&app).await;
+
+    let call = post(&app, &cookie, "/api/v1/services/web/deployments");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), call)
+            .await
+            .is_err()
+    );
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(world.happened("up web"));
+}
+
+#[tokio::test]
+async fn streams_logs_and_stats_over_websockets() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let world = World::default();
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let connect = |path: &str, cookie: Option<&str>| {
+        let mut request = format!("ws://{address}{path}")
+            .into_client_request()
+            .unwrap();
+        if let Some(cookie) = cookie {
+            request
+                .headers_mut()
+                .insert("cookie", cookie.parse().unwrap());
+        }
+        tokio_tungstenite::connect_async(request)
+    };
+
+    assert!(connect("/api/v1/containers/abc/logs", None).await.is_err());
+
+    let (mut logs, _) = connect("/api/v1/containers/abc/logs", Some(&cookie))
+        .await
+        .unwrap();
+    assert_eq!(
+        logs.next()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap()
+            .as_str(),
+        "line 1\n"
+    );
+    assert_eq!(
+        logs.next()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap()
+            .as_str(),
+        "line 2\n"
+    );
+
+    let (mut stats, _) = connect("/api/v1/containers/abc/stats", Some(&cookie))
+        .await
+        .unwrap();
+    let text = stats.next().await.unwrap().unwrap().into_text().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap(),
+        json!({ "cpu": 1.5, "memory": 2, "memory_limit": 3 })
+    );
+}
+
+#[tokio::test]
+async fn completes_the_closing_handshake_when_the_client_leaves() {
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let world = World::default();
+    world.with(|s| s.follow_logs = true);
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut request = format!("ws://{address}/api/v1/containers/abc/logs")
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket.next().await.unwrap().unwrap();
+
+    socket.close(None).await.unwrap();
+    let mut acknowledged = false;
+    while let Some(message) = socket.next().await {
+        acknowledged |= matches!(message.expect("a clean close"), Message::Close(_));
+    }
+    assert!(acknowledged);
+}
+
+#[tokio::test]
+async fn a_deploy_during_shutdown_is_unavailable() {
+    let world = World::default();
+    world.add_service("web", "x");
+    let deployer = world.deployer();
+    deployer.shutdown().await;
+    let app = app_with(&world, deployer);
+    let cookie = login(&app).await;
+    let (status, body) = post(&app, &cookie, "/api/v1/services/web/deployments").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "unavailable");
+}
+
+#[test]
+fn describes_itself() {
+    let document = git_compose_adapters::http::openapi();
+    let paths = document["paths"].as_object().unwrap();
+    for path in [
+        "/api/v1/session",
+        "/api/v1/status",
+        "/api/v1/services/{name}/deployments",
+        "/api/v1/system/prune",
+    ] {
+        assert!(paths.contains_key(path), "{path}");
+    }
+}

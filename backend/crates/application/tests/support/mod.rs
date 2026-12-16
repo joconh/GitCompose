@@ -1,0 +1,392 @@
+//! One in-memory implementation of every port, recording what was done.
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use futures::StreamExt;
+use futures::stream::BoxStream;
+use git_compose_application::error::{Error, Result};
+use git_compose_application::ports::*;
+use git_compose_application::{
+    Backups, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
+};
+use git_compose_domain::container::ContainerSnapshot;
+use git_compose_domain::secrets::VaultItem;
+use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
+
+#[derive(Default)]
+pub struct State {
+    pub events: Vec<String>,
+    /// Any operation whose event starts with one of these fails.
+    pub failing: Vec<String>,
+    pub cloned: bool,
+    pub changed_files: Vec<String>,
+    pub services: Vec<ServiceDefinition>,
+    pub compose: HashMap<String, String>,
+    pub images: HashMap<String, String>,
+    pub containers: Vec<RuntimeContainer>,
+    pub vault: HashMap<String, VaultItem>,
+    pub directories: Vec<DirectoryEntry>,
+    pub restore_output: ExecOutput,
+    pub ready_after: u32,
+    pub uploaded: Vec<Option<Injection>>,
+    pub specs: Vec<ContainerSpec>,
+    pub pipes: Vec<(Exec, Exec)>,
+    /// Makes `compose up` take this long.
+    pub up_takes: std::time::Duration,
+    pub pruned_volumes: Option<bool>,
+    /// Keeps log streams open after their lines.
+    pub follow_logs: bool,
+}
+
+#[derive(Default, Clone)]
+pub struct World(pub Arc<Mutex<State>>);
+
+impl World {
+    pub fn with<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+        change(&mut self.0.lock().unwrap())
+    }
+
+    pub fn events(&self) -> Vec<String> {
+        self.with(|s| s.events.clone())
+    }
+
+    /// Position of the first event starting with `prefix`.
+    pub fn position(&self, prefix: &str) -> usize {
+        let events = self.events();
+        events
+            .iter()
+            .position(|e| e.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no event {prefix:?} in {events:#?}"))
+    }
+
+    pub fn happened(&self, prefix: &str) -> bool {
+        self.events().iter().any(|e| e.starts_with(prefix))
+    }
+
+    fn record(&self, event: String) -> Result<()> {
+        self.with(|s| {
+            let fails = s.failing.iter().any(|f| event.starts_with(f.as_str()));
+            s.events.push(event.clone());
+            if fails {
+                Err(Error::External(format!("{event} failed")))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    pub fn add_service(&self, name: &str, compose: &str) {
+        self.with(|s| {
+            s.services.push(ServiceDefinition {
+                name: name.into(),
+                directory: name.into(),
+                compose_path: format!("/data/{name}/docker-compose.yml"),
+            });
+            s.compose.insert(name.into(), compose.into());
+        });
+    }
+}
+
+pub fn container(name: &str, project: &str, state: &str) -> RuntimeContainer {
+    RuntimeContainer {
+        id: format!("{name}0123456789abcdef"),
+        name: name.into(),
+        image: "nginx:1".into(),
+        labels: HashMap::from([("com.docker.compose.project".into(), project.into())]),
+        snapshot: ContainerSnapshot {
+            state: state.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// A Postgres container that opted into migration, plus a new major image.
+pub fn add_database(world: &World) {
+    let mut db = container("pg", "db", "running");
+    db.image = "postgres:16".into();
+    for (key, value) in [
+        ("com.docker.compose.service", "postgres"),
+        ("gitops.migration.enabled", "true"),
+        ("gitops.migration.driver", "postgres"),
+    ] {
+        db.labels.insert(key.into(), value.into());
+    }
+    db.mounts = vec![Mount {
+        source: "/srv/db/data".into(),
+        destination: "/var/lib/postgresql/data".into(),
+    }];
+    db.env = HashMap::from([
+        ("POSTGRES_USER".into(), "app".into()),
+        ("POSTGRES_PASSWORD".into(), "a=b".into()),
+    ]);
+    db.networks = vec!["db_default".into()];
+    let mut dependent = container("api", "api", "running");
+    dependent
+        .labels
+        .insert("gitops.depends_on".into(), "pg".into());
+    world.add_service("db", "services: {}");
+    world.with(|s| {
+        s.containers.extend([db, dependent]);
+        s.images.insert("postgres".into(), "postgres:17".into());
+    });
+}
+
+#[async_trait]
+impl GitRepository for World {
+    async fn ensure_cloned(&self) -> Result<bool> {
+        self.record("git clone?".into())?;
+        Ok(self.with(|s| s.cloned))
+    }
+    async fn update(&self) -> Result<Update> {
+        self.record("git update".into())?;
+        Ok(Update {
+            changed_files: self.with(|s| s.changed_files.clone()),
+        })
+    }
+    async fn head(&self) -> Result<Commit> {
+        Ok(Commit {
+            hash: "abc123".into(),
+            message: "latest".into(),
+        })
+    }
+}
+
+#[async_trait]
+impl ServiceCatalog for World {
+    async fn list(&self) -> Result<Vec<ServiceDefinition>> {
+        Ok(self.with(|s| s.services.clone()))
+    }
+    async fn read_compose(&self, service: &ServiceDefinition) -> Result<String> {
+        Ok(self.with(|s| s.compose[&service.name].clone()))
+    }
+    async fn image_of(&self, _: &ServiceDefinition, key: &str) -> Result<Option<String>> {
+        Ok(self.with(|s| s.images.get(key).cloned()))
+    }
+    async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {
+        Ok(BTreeMap::from([(
+            "docker-compose.yml".into(),
+            self.read_compose(service).await?,
+        )]))
+    }
+}
+
+#[async_trait]
+impl ContainerQuery for World {
+    async fn in_project(&self, project: &str) -> Result<Vec<RuntimeContainer>> {
+        self.record(format!("query project {project}"))?;
+        Ok(self.with(|s| {
+            s.containers
+                .iter()
+                .filter(|c| {
+                    c.labels
+                        .get("com.docker.compose.project")
+                        .is_some_and(|p| p == project)
+                })
+                .cloned()
+                .collect()
+        }))
+    }
+    async fn running_with_label(&self, key: &str, value: &str) -> Result<Vec<RuntimeContainer>> {
+        Ok(self.with(|s| {
+            s.containers
+                .iter()
+                .filter(|c| c.snapshot.state == "running")
+                .filter(|c| c.labels.get(key).is_some_and(|v| v == value))
+                .cloned()
+                .collect()
+        }))
+    }
+}
+
+#[async_trait]
+impl ContainerControl for World {
+    async fn perform(&self, id: &str, action: ContainerAction) -> Result<()> {
+        let name = id.trim_end_matches("0123456789abcdef");
+        self.record(format!("{action:?} {name}"))
+    }
+}
+
+#[async_trait]
+impl ContainerWorkbench for World {
+    async fn run(&self, spec: &ContainerSpec) -> Result<()> {
+        self.with(|s| s.specs.push(spec.clone()));
+        self.record(format!("run {}", spec.name))
+    }
+    async fn discard(&self, name: &str) -> Result<()> {
+        self.record(format!("discard {name}"))
+    }
+    async fn exec(&self, command: &Exec) -> Result<ExecOutput> {
+        self.record(format!("exec {} {}", command.container, command.argv[0]))?;
+        let exit_code = self.with(|s| {
+            if s.ready_after == 0 {
+                0
+            } else {
+                s.ready_after = s.ready_after.saturating_sub(1);
+                1
+            }
+        });
+        Ok(ExecOutput {
+            exit_code,
+            stderr: String::new(),
+        })
+    }
+    async fn pipe(&self, from: &Exec, to: &Exec) -> Result<ExecOutput> {
+        self.with(|s| s.pipes.push((from.clone(), to.clone())));
+        self.record(format!("pipe {} {}", from.container, to.container))?;
+        Ok(self.with(|s| s.restore_output.clone()))
+    }
+}
+
+#[async_trait]
+impl HostDirectories for World {
+    async fn list(&self, _: &str) -> Result<Vec<DirectoryEntry>> {
+        Ok(self.with(|s| s.directories.clone()))
+    }
+    async fn create_empty(&self, parent: &str, name: &str) -> Result<()> {
+        self.record(format!("mkdir {parent}/{name}"))
+    }
+    async fn rename(&self, _: &str, from: &str, to: &str) -> Result<()> {
+        self.record(format!("mv {from} {to}"))
+    }
+    async fn remove(&self, parent: &str, name: &str) -> Result<()> {
+        self.record(format!("rm {parent}/{name}"))
+    }
+}
+
+#[async_trait]
+impl ContainerStreams for World {
+    async fn logs(&self, id: &str) -> Result<BoxStream<'static, Result<String>>> {
+        self.record(format!("logs {id}"))?;
+        let lines = futures::stream::iter([Ok("line 1\n".to_string()), Ok("line 2\n".to_string())]);
+        if self.with(|s| s.follow_logs) {
+            return Ok(lines.chain(futures::stream::pending()).boxed());
+        }
+        Ok(lines.boxed())
+    }
+    async fn stats(&self, id: &str) -> Result<BoxStream<'static, Result<StatsSample>>> {
+        self.record(format!("stats {id}"))?;
+        let sample = StatsSample {
+            cpu_percent: 1.5,
+            memory: 2,
+            memory_limit: 3,
+        };
+        Ok(futures::stream::iter([Ok(sample)]).boxed())
+    }
+}
+
+#[async_trait]
+impl SystemMaintenance for World {
+    async fn disk_usage(&self) -> Result<DiskUsage> {
+        self.record("disk usage".into())?;
+        Ok(DiskUsage {
+            images: ResourceUsage {
+                count: 2,
+                bytes: 100,
+            },
+            ..Default::default()
+        })
+    }
+    async fn prune(&self, include_volumes: bool) -> Result<PruneReport> {
+        self.with(|s| s.pruned_volumes = Some(include_volumes));
+        self.record("prune".into())?;
+        Ok(PruneReport {
+            deleted_images: 3,
+            images_reclaimed: 10,
+            containers_reclaimed: 5,
+            ..Default::default()
+        })
+    }
+}
+
+#[async_trait]
+impl ComposeRunner for World {
+    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()> {
+        self.with(|s| s.uploaded.push(injection));
+        let delay = self.with(|s| s.up_takes);
+        tokio::time::sleep(delay).await;
+        self.record(format!("up {}", service.name))
+    }
+}
+
+#[async_trait]
+impl SecretStore for World {
+    async fn refresh(&self) -> Result<()> {
+        self.record("vault refresh".into())
+    }
+    async fn item(&self, name: &str) -> Result<Option<VaultItem>> {
+        self.record(format!("vault item {name}"))?;
+        Ok(self.with(|s| s.vault.get(name).cloned()))
+    }
+}
+
+#[async_trait]
+impl Notifier for World {
+    async fn success(&self, message: &str) {
+        let _ = self.record(format!("notify ok: {message}"));
+    }
+    async fn failure(&self, message: &str) {
+        let _ = self.record(format!("notify error: {message}"));
+    }
+}
+
+impl Clock for World {
+    fn now(&self) -> DateTime<Utc> {
+        "2026-03-10T09:08:07Z".parse().unwrap()
+    }
+}
+
+pub fn secret(password: &str) -> VaultItem {
+    VaultItem {
+        password: Some(password.into()),
+        ..Default::default()
+    }
+}
+
+impl World {
+    pub fn arc(&self) -> Arc<World> {
+        Arc::new(self.clone())
+    }
+
+    pub fn deployer(&self) -> Arc<Deployer> {
+        let migrator = Migrator::new(MigrationDeps {
+            catalog: self.arc(),
+            containers: self.arc(),
+            control: self.arc(),
+            workbench: self.arc(),
+            directories: self.arc(),
+            secrets: self.arc(),
+            notifier: self.arc(),
+            clock: self.arc(),
+        });
+        Arc::new(Deployer::new(
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            migrator,
+        ))
+    }
+
+    pub fn synchronizer(&self) -> Synchronizer {
+        Synchronizer::new(
+            self.arc(),
+            self.arc(),
+            self.deployer(),
+            self.arc(),
+            self.arc(),
+        )
+    }
+
+    pub fn inspector(&self) -> Inspector {
+        Inspector::new(self.arc(), self.arc(), self.arc(), self.arc())
+    }
+
+    pub fn backups(&self) -> Backups {
+        Backups::new(self.arc(), self.arc(), self.arc())
+    }
+}

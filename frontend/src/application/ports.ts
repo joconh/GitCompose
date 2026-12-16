@@ -1,0 +1,70 @@
+import type { Backup } from '../domain/backup'
+import type { Container, ContainerAction } from '../domain/container'
+import type { SecretAudit } from '../domain/secret'
+import type { Service } from '../domain/service'
+import type { ContainerStats } from '../domain/stats'
+import type { DiskUsage, PruneReport, SystemStatus } from '../domain/system'
+
+export interface ServiceGateway {
+  getStatus(): Promise<SystemStatus>
+  listServices(): Promise<Service[]>
+  sync(): Promise<void>
+  deploy(name: string): Promise<void>
+}
+
+export interface ServiceInspector {
+  listContainers(service: string): Promise<Container[]>
+  getFiles(service: string): Promise<Record<string, string>>
+  auditSecrets(service: string): Promise<SecretAudit[]>
+}
+
+export interface ContainerControl {
+  perform(containerId: string, action: ContainerAction): Promise<void>
+}
+
+export interface BackupGateway {
+  listBackups(service: string): Promise<Backup[]>
+  deleteBackup(service: string, backup: string): Promise<void>
+}
+
+export interface SystemGateway {
+  getDiskUsage(): Promise<DiskUsage>
+  /** Deleting volumes destroys data, so it is never implied. */
+  prune(includeVolumes: boolean): Promise<PruneReport>
+}
+
+export interface AuthGateway {
+  hasSession(): Promise<boolean>
+  login(token: string): Promise<void>
+  logout(): Promise<void>
+}
+
+export interface Subscription {
+  close(): void
+}
+
+export interface LogHandlers {
+  onOpen(): void
+  onData(chunk: string): void
+  onError(): void
+  onClose(): void
+}
+
+export interface LogStream {
+  follow(containerId: string, handlers: LogHandlers): Subscription
+}
+
+export interface StatsStream {
+  watch(containerId: string, onStats: (stats: ContainerStats) => void): Subscription
+}
+
+export interface Gateways {
+  auth: AuthGateway
+  services: ServiceGateway
+  inspector: ServiceInspector
+  containers: ContainerControl
+  backups: BackupGateway
+  system: SystemGateway
+  logs: LogStream
+  stats: StatsStream
+}

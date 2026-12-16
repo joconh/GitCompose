@@ -1,0 +1,81 @@
+use std::fs;
+use std::path::Path;
+
+use git_compose_adapters::catalog::FileCatalog;
+use git_compose_application::ports::ServiceCatalog;
+
+fn write(root: &Path, file: &str, content: &str) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+#[tokio::test]
+async fn finds_services_and_ignores_hidden_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "web/docker-compose.yml", "services: {}");
+    write(dir.path(), "stacks/db/docker-compose.yml", "services: {}");
+    write(dir.path(), ".git/docker-compose.yml", "x");
+    write(dir.path(), "docs/README.md", "x");
+
+    let services = FileCatalog::new(dir.path()).list().await.unwrap();
+    let found: Vec<_> = services
+        .iter()
+        .map(|s| (s.name.as_str(), s.directory.as_str()))
+        .collect();
+    assert_eq!(found, [("db", "stacks/db"), ("web", "web")]);
+}
+
+#[tokio::test]
+async fn a_missing_work_directory_has_no_services() {
+    assert!(
+        FileCatalog::new("/nonexistent-dir")
+            .list()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reads_images_even_with_placeholders_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "db/docker-compose.yml",
+        "services:\n  postgres:\n    image: postgres:17\n    environment:\n      P: <bw:a:b>\n",
+    );
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    assert_eq!(
+        catalog
+            .image_of(&service, "postgres")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("postgres:17")
+    );
+    assert_eq!(catalog.image_of(&service, "nope").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn shows_only_viewable_files_inside_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "outside.env", "SECRET");
+    write(dir.path(), "web/docker-compose.yml", "services: {}");
+    write(dir.path(), "web/docker-compose-tmp.yml", "injected secrets");
+    write(dir.path(), "web/conf/nginx.conf", "server {}");
+    write(dir.path(), "web/.env", "A=1");
+    write(dir.path(), "web/logo.png", "png");
+    std::os::unix::fs::symlink(
+        dir.path().join("outside.env"),
+        dir.path().join("web/leak.env"),
+    )
+    .unwrap();
+
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    let files = catalog.read_files(&service).await.unwrap();
+    let names: Vec<_> = files.keys().map(String::as_str).collect();
+    assert_eq!(names, [".env", "conf/nginx.conf", "docker-compose.yml"]);
+}

@@ -1,0 +1,76 @@
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use git_compose_application::error::Error;
+use support::*;
+
+/// Lets spawned work run until `reached` holds.
+async fn until(world: &World, reached: impl Fn(&World) -> bool) {
+    for _ in 0..1000 {
+        if reached(world) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never reached: {:#?}", world.events());
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutting_down_waits_for_a_migration_to_finish() {
+    let world = World::default();
+    add_database(&world);
+    world.with(|s| s.ready_after = 20);
+    let deployer = world.deployer();
+    let running = tokio::spawn({
+        let deployer = deployer.clone();
+        async move { deployer.deploy("db").await }
+    });
+    until(&world, |w| w.happened("run pg_green_migration")).await;
+    assert!(!world.happened("pipe"));
+
+    deployer.shutdown().await;
+
+    assert!(world.happened("Start api"), "dependents are back");
+    assert!(world.happened("up db"), "the deploy completed");
+    running.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn no_deploy_starts_after_shutdown() {
+    let world = World::default();
+    add_database(&world);
+    let deployer = world.deployer();
+    deployer.shutdown().await;
+
+    let error = deployer.deploy("db").await.unwrap_err();
+
+    assert!(matches!(error, Error::Unavailable(_)), "{error:?}");
+    assert!(!world.happened("Stop "));
+    assert!(!world.happened("up "));
+    // Someone has to know it still needs deploying.
+    assert!(world.happened("notify error: Deployment skipped for `db`"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_queued_deploy_is_dropped_rather_than_started() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.up_takes = Duration::from_secs(5));
+    let deployer = world.deployer();
+    let spawn = || {
+        let deployer = Arc::clone(&deployer);
+        tokio::spawn(async move { deployer.deploy("web").await })
+    };
+    let first = spawn();
+    until(&world, |w| w.with(|s| s.uploaded.len() == 1)).await;
+    let queued = spawn();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    deployer.shutdown().await;
+
+    first.await.unwrap().unwrap();
+    assert!(matches!(queued.await.unwrap(), Err(Error::Unavailable(_))));
+    assert_eq!(world.with(|s| s.uploaded.len()), 1);
+}

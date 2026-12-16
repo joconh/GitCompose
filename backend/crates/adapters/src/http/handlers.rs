@@ -1,0 +1,146 @@
+use std::collections::BTreeMap;
+use std::future::Future;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use git_compose_application::error::{Error, Result as AppResult};
+use git_compose_application::ports::ContainerAction;
+
+use super::ApiState;
+use super::dto::*;
+use super::error::{ApiError, ErrorBody};
+
+type Response<T> = Result<Json<T>, ApiError>;
+type NoContent = Result<StatusCode, ApiError>;
+
+/// Runs a state change to completion even if the client disconnects: axum
+/// drops the handler then, which would abandon a deploy halfway.
+async fn detached<T: Send + 'static>(
+    work: impl Future<Output = AppResult<T>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work)
+        .await
+        .map_err(|e| ApiError::from(Error::External(e.to_string())))?
+        .map_err(ApiError::from)
+}
+
+fn each<T, D: From<T>>(items: Vec<T>) -> Json<Vec<D>> {
+    Json(items.into_iter().map(D::from).collect())
+}
+
+/// For the container health check and uptime monitors. Needs no session and
+/// reveals nothing about the deployment.
+#[utoipa::path(get, path = "/api/v1/health", responses((status = 200, body = HealthDto)))]
+pub async fn health() -> Json<HealthDto> {
+    Json(HealthDto::ok())
+}
+
+#[utoipa::path(get, path = "/api/v1/status", responses((status = 200, body = StatusDto)))]
+pub async fn status(State(state): State<ApiState>) -> Json<StatusDto> {
+    Json(state.sync.status().await.into())
+}
+
+#[utoipa::path(post, path = "/api/v1/sync",
+    responses((status = 200, body = StatusDto), (status = 502, body = ErrorBody)))]
+pub async fn sync(State(state): State<ApiState>) -> Response<StatusDto> {
+    let synchronizer = state.sync.clone();
+    detached(async move {
+        synchronizer.run().await?;
+        Ok(Json(synchronizer.status().await.into()))
+    })
+    .await
+}
+
+#[utoipa::path(get, path = "/api/v1/services", responses((status = 200, body = Vec<ServiceDto>)))]
+pub async fn services(State(state): State<ApiState>) -> Response<Vec<ServiceDto>> {
+    Ok(each(state.inspector.services().await?))
+}
+
+#[utoipa::path(post, path = "/api/v1/services/{name}/deployments",
+    params(("name" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 502, body = ErrorBody)))]
+pub async fn deploy(State(state): State<ApiState>, Path(name): Path<String>) -> NoContent {
+    detached(async move { state.deployer.deploy(&name).await }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(get, path = "/api/v1/services/{name}/containers",
+    params(("name" = String, Path)), responses((status = 200, body = Vec<ContainerDto>)))]
+pub async fn containers(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<ContainerDto>> {
+    Ok(each(state.inspector.containers(&name).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/services/{name}/files",
+    params(("name" = String, Path)), responses((status = 200, body = BTreeMap<String, String>)))]
+pub async fn files(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<BTreeMap<String, String>> {
+    Ok(Json(state.inspector.files(&name).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/services/{name}/secrets",
+    params(("name" = String, Path)), responses((status = 200, body = Vec<SecretDto>)))]
+pub async fn secrets(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<SecretDto>> {
+    Ok(each(state.inspector.audit_secrets(&name).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/services/{name}/backups",
+    params(("name" = String, Path)), responses((status = 200, body = Vec<BackupDto>)))]
+pub async fn backups(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<BackupDto>> {
+    Ok(each(state.backups.list(&name).await?))
+}
+
+#[utoipa::path(delete, path = "/api/v1/services/{name}/backups/{backup}",
+    params(("name" = String, Path), ("backup" = String, Path)),
+    responses((status = 204), (status = 422, body = ErrorBody)))]
+pub async fn delete_backup(
+    State(state): State<ApiState>,
+    Path((name, backup)): Path<(String, String)>,
+) -> NoContent {
+    detached(async move { state.backups.delete(&name, &backup).await }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(post, path = "/api/v1/containers/{id}/{action}",
+    params(("id" = String, Path), ("action" = String, Path, description = "start, stop or restart")),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn container_action(
+    State(state): State<ApiState>,
+    Path((id, action)): Path<(String, String)>,
+) -> NoContent {
+    let action = match action.as_str() {
+        "start" => ContainerAction::Start,
+        "stop" => ContainerAction::Stop,
+        "restart" => ContainerAction::Restart,
+        other => return Err(ApiError::not_found(format!("Unknown action: {other}"))),
+    };
+    detached(async move { state.control.perform(&id, action).await }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(get, path = "/api/v1/system/usage", responses((status = 200, body = DiskUsageDto)))]
+pub async fn disk_usage(State(state): State<ApiState>) -> Response<DiskUsageDto> {
+    Ok(Json(state.system.disk_usage().await?.into()))
+}
+
+#[utoipa::path(post, path = "/api/v1/system/prune", request_body = PruneRequest,
+    responses((status = 200, body = PruneDto), (status = 502, body = ErrorBody)))]
+pub async fn prune(
+    State(state): State<ApiState>,
+    request: Option<Json<PruneRequest>>,
+) -> Response<PruneDto> {
+    let include_volumes = request.map(|Json(r)| r.include_volumes).unwrap_or_default();
+    let report = detached(async move { state.system.prune(include_volumes).await }).await?;
+    Ok(Json(report.into()))
+}

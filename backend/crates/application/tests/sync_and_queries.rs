@@ -1,0 +1,181 @@
+mod support;
+
+use git_compose_application::error::Error;
+use git_compose_application::ports::DirectoryEntry;
+use git_compose_domain::service::ServiceState;
+use support::*;
+
+#[tokio::test]
+async fn redeploys_only_the_services_touched_by_an_update() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.add_service("other", "b");
+    world.with(|s| s.changed_files = vec!["web/nginx.conf".into()]);
+    let sync = world.synchronizer();
+    sync.run().await.unwrap();
+    assert!(world.position("git update") < world.position("up web"));
+    assert!(!world.happened("up other"));
+    assert!(world.happened("notify ok: Changes detected in git.\nSynced successfully."));
+    let status = sync.status().await;
+    assert!(status.is_running);
+    assert_eq!(status.commit.unwrap().hash, "abc123");
+    assert!(status.last_sync.is_some());
+}
+
+#[tokio::test]
+async fn one_failing_service_does_not_stop_the_others() {
+    let world = World::default();
+    world.add_service("a", "x");
+    world.add_service("b", "x");
+    world.with(|s| {
+        s.changed_files = vec!["a/f".into(), "b/f".into()];
+        s.failing.push("up a".into());
+    });
+    world.synchronizer().run().await.unwrap();
+    assert!(world.happened("up b"));
+}
+
+#[tokio::test]
+async fn nothing_changed_means_no_notification() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.synchronizer().run().await.unwrap();
+    assert!(!world.happened("notify"));
+    assert!(!world.happened("up "));
+}
+
+#[tokio::test]
+async fn a_first_clone_does_not_deploy_everything() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.with(|s| s.cloned = true);
+    world.synchronizer().run().await.unwrap();
+    assert!(!world.happened("git update"));
+    assert!(!world.happened("up "));
+}
+
+#[tokio::test]
+async fn a_failed_sync_is_visible_in_the_status() {
+    let world = World::default();
+    world.with(|s| s.failing.push("git update".into()));
+    let sync = world.synchronizer();
+    assert!(sync.run().await.is_err());
+    assert!(!sync.status().await.is_running);
+}
+
+#[tokio::test]
+async fn lists_services_with_their_aggregated_state() {
+    let world = World::default();
+    world.add_service("Web", "a");
+    world.add_service("broken", "a");
+    world.with(|s| {
+        s.containers = vec![
+            container("1", "web", "running"),
+            container("2", "web", "exited"),
+        ];
+        s.failing.push("query project broken".into());
+    });
+    let services = world.inspector().services().await.unwrap();
+    assert_eq!(services[0].state, ServiceState::Partial);
+    assert_eq!(services[1].state, ServiceState::Unknown);
+}
+
+#[tokio::test]
+async fn describes_containers() {
+    let world = World::default();
+    world.add_service("web", "a");
+    let mut c = container("web-1", "web", "running");
+    c.ports = vec!["80/tcp".into(), "443/tcp".into()];
+    c.snapshot.health = Some("healthy".into());
+    c.snapshot.started_at = Some("2026-03-10T09:08:00Z".into());
+    c.labels
+        .insert("gitops.migration.enabled".into(), "true".into());
+    world.with(|s| s.containers = vec![c]);
+    let view = world.inspector().containers("web").await.unwrap().remove(0);
+    assert_eq!(view.id, "web-10123456");
+    assert_eq!(
+        (view.status.as_str(), view.state.as_str()),
+        ("healthy", "running")
+    );
+    assert_eq!(view.uptime, "7s");
+    assert_eq!(view.ports, "80/tcp, 443/tcp");
+    assert!(view.migration_enabled);
+}
+
+#[tokio::test]
+async fn audits_secrets_without_revealing_them() {
+    let world = World::default();
+    world.add_service("web", "<bw:db:password> <bw:db:token>");
+    world.with(|s| s.vault.insert("db".into(), secret("s3cret")));
+    let audit = world.inspector().audit_secrets("web").await.unwrap();
+    assert_eq!(audit.len(), 2);
+    assert!(audit[0].found);
+    assert!(!audit[1].found);
+    assert!(!format!("{audit:?}").contains("s3cret"));
+}
+
+#[tokio::test]
+async fn inspecting_an_unknown_service_is_not_found() {
+    let inspector = World::default().inspector();
+    assert!(matches!(
+        inspector.files("x").await,
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        inspector.containers("x").await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+fn with_backups() -> World {
+    let world = World::default();
+    add_database(&world);
+    world.with(|s| {
+        s.directories = [
+            "data",
+            "data_bkp_20260101000000",
+            "data_bkp_20260201000000",
+            "other_bkp_20260101000000",
+        ]
+        .into_iter()
+        .map(|name| DirectoryEntry {
+            name: name.into(),
+            size: "1M".into(),
+        })
+        .collect();
+    });
+    world
+}
+
+#[tokio::test]
+async fn lists_this_services_backups_newest_first() {
+    let backups = with_backups().backups().list("db").await.unwrap();
+    let names: Vec<_> = backups.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["data_bkp_20260201000000", "data_bkp_20260101000000"]
+    );
+    assert_eq!(backups[0].date, "2026-02-01 00:00:00");
+}
+
+#[tokio::test]
+async fn deletes_only_well_formed_backups_of_the_service() {
+    let world = with_backups();
+    let backups = world.backups();
+    for bad in [
+        "data",
+        "../data_bkp_20260101000000",
+        "other_bkp_20260101000000",
+    ] {
+        assert!(
+            matches!(backups.delete("db", bad).await, Err(Error::Invalid(_))),
+            "{bad}"
+        );
+    }
+    assert!(!world.happened("rm "));
+    backups
+        .delete("db", "data_bkp_20260101000000")
+        .await
+        .unwrap();
+    assert!(world.happened("rm /srv/db/data_bkp_20260101000000"));
+}

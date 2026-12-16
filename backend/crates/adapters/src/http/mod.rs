@@ -1,0 +1,124 @@
+//! Inbound adapter: the `/api/v1` HTTP and WebSocket API.
+
+mod auth;
+mod dto;
+mod error;
+mod handlers;
+mod streams;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::middleware;
+use axum::routing::{delete, get, post};
+use git_compose_application::ports::{ContainerControl, ContainerStreams, SystemMaintenance};
+use git_compose_application::{Backups, Deployer, Inspector, Synchronizer};
+use utoipa::OpenApi;
+
+pub use auth::AuthConfig;
+
+#[derive(Clone)]
+pub struct ApiState {
+    sync: Arc<Synchronizer>,
+    deployer: Arc<Deployer>,
+    inspector: Arc<Inspector>,
+    backups: Arc<Backups>,
+    control: Arc<dyn ContainerControl>,
+    streams: Arc<dyn ContainerStreams>,
+    system: Arc<dyn SystemMaintenance>,
+    sessions: Arc<auth::Sessions>,
+}
+
+impl ApiState {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sync: Arc<Synchronizer>,
+        deployer: Arc<Deployer>,
+        inspector: Arc<Inspector>,
+        backups: Arc<Backups>,
+        control: Arc<dyn ContainerControl>,
+        streams: Arc<dyn ContainerStreams>,
+        system: Arc<dyn SystemMaintenance>,
+        auth: AuthConfig,
+    ) -> Self {
+        Self {
+            sync,
+            deployer,
+            inspector,
+            backups,
+            control,
+            streams,
+            system,
+            sessions: Arc::new(auth::Sessions::new(auth)),
+        }
+    }
+}
+
+pub fn router(state: ApiState) -> Router {
+    let protected = Router::new()
+        .route("/session", get(auth::check).delete(auth::logout))
+        .route("/status", get(handlers::status))
+        .route("/sync", post(handlers::sync))
+        .route("/services", get(handlers::services))
+        .route("/services/{name}/deployments", post(handlers::deploy))
+        .route("/services/{name}/containers", get(handlers::containers))
+        .route("/services/{name}/files", get(handlers::files))
+        .route("/services/{name}/secrets", get(handlers::secrets))
+        .route("/services/{name}/backups", get(handlers::backups))
+        .route(
+            "/services/{name}/backups/{backup}",
+            delete(handlers::delete_backup),
+        )
+        .route("/containers/{id}/logs", get(streams::logs))
+        .route("/containers/{id}/stats", get(streams::stats))
+        .route(
+            "/containers/{id}/{action}",
+            post(handlers::container_action),
+        )
+        .route("/system/usage", get(handlers::disk_usage))
+        .route("/system/prune", post(handlers::prune))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_session,
+        ));
+
+    let api = Router::new()
+        .route("/v1/session", post(auth::login))
+        .route("/v1/health", get(handlers::health))
+        .nest("/v1", protected)
+        .fallback(error::unknown_route)
+        .layer(middleware::from_fn(auth::same_origin))
+        .with_state(state);
+
+    Router::new().nest("/api", api)
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "git-compose", version = env!("CARGO_PKG_VERSION")),
+    paths(
+        auth::login,
+        auth::check,
+        auth::logout,
+        handlers::health,
+        handlers::status,
+        handlers::sync,
+        handlers::services,
+        handlers::deploy,
+        handlers::containers,
+        handlers::files,
+        handlers::secrets,
+        handlers::backups,
+        handlers::delete_backup,
+        handlers::container_action,
+        handlers::disk_usage,
+        handlers::prune,
+    ),
+    components(schemas(dto::StatsDto, error::ErrorBody))
+)]
+struct ApiDoc;
+
+/// The API description. The WebSocket stats message is listed as a schema.
+pub fn openapi() -> serde_json::Value {
+    serde_json::to_value(ApiDoc::openapi()).expect("the document is valid JSON")
+}

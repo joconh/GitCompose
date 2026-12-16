@@ -1,0 +1,224 @@
+//! `GitRepository` on libgit2.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use git_compose_application::error::{Error, Result};
+use git_compose_application::ports::{Commit, GitRepository, Update};
+use git2::build::{CheckoutBuilder, RepoBuilder};
+use git2::{
+    CertificateCheckStatus, Cred, CredentialType, FetchOptions, RemoteCallbacks, Repository,
+};
+
+use crate::{blocking, external};
+
+#[derive(Clone, Default)]
+pub struct GitConfig {
+    pub url: Option<String>,
+    pub work_dir: PathBuf,
+    /// Private key contents. Without it `~/.ssh/id_rsa` or the agent is used.
+    pub ssh_key: Option<String>,
+    /// `known_hosts` lines. Without them SSH host keys are not verified.
+    pub known_hosts: Option<String>,
+}
+
+pub struct LibGit {
+    config: Arc<GitConfig>,
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+fn install_known_hosts(lines: &str) -> Result<()> {
+    let dir = home()
+        .ok_or_else(|| Error::External("HOME is not set".into()))?
+        .join(".ssh");
+    fs::create_dir_all(&dir).map_err(external)?;
+    fs::write(dir.join("known_hosts"), format!("{}\n", lines.trim())).map_err(external)
+}
+
+fn credentials(
+    config: &GitConfig,
+    url: &str,
+    user: Option<&str>,
+    allowed: CredentialType,
+) -> std::result::Result<Cred, git2::Error> {
+    let user = user.unwrap_or("git");
+    if allowed.contains(CredentialType::SSH_KEY) {
+        if let Some(key) = &config.ssh_key {
+            let key = format!("{}\n", key.trim());
+            return Cred::ssh_key_from_memory(user, None, &key, None);
+        }
+        if let Some(path) = home().map(|h| h.join(".ssh/id_rsa")).filter(|p| p.exists()) {
+            return Cred::ssh_key(user, None, &path, None);
+        }
+        return Cred::ssh_key_from_agent(user);
+    }
+    if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+        return Cred::credential_helper(&git2::Config::open_default()?, url, Some(user));
+    }
+    Cred::default()
+}
+
+fn fetch_options(config: &GitConfig) -> FetchOptions<'_> {
+    let mut callbacks = RemoteCallbacks::new();
+    // libgit2 asks again after a rejection; one attempt is enough.
+    let mut attempted = false;
+    callbacks.credentials(move |url, user, allowed| {
+        if std::mem::replace(&mut attempted, true) {
+            return Err(git2::Error::from_str("authentication failed"));
+        }
+        credentials(config, url, user, allowed)
+    });
+    callbacks.certificate_check(|certificate, host| {
+        // TLS certificates are always left to libgit2.
+        if certificate.as_hostkey().is_some() && config.known_hosts.is_none() {
+            tracing::warn!(host, "SSH host key not verified; set SSH_KNOWN_HOSTS");
+            return Ok(CertificateCheckStatus::CertificateOk);
+        }
+        Ok(CertificateCheckStatus::CertificatePassthrough)
+    });
+    let mut options = FetchOptions::new();
+    options.remote_callbacks(callbacks);
+    options
+}
+
+fn open(config: &GitConfig) -> Result<Repository> {
+    Repository::open(&config.work_dir).map_err(external)
+}
+
+fn clone(config: &GitConfig) -> Result<bool> {
+    if config.work_dir.join(".git").exists() {
+        return Ok(false);
+    }
+    let url = config
+        .url
+        .as_deref()
+        .ok_or_else(|| Error::Invalid("GIT_REPO_URL is not set".into()))?;
+    if let Some(lines) = &config.known_hosts {
+        install_known_hosts(lines)?;
+    }
+    let repo = RepoBuilder::new()
+        .fetch_options(fetch_options(config))
+        .clone(url, &config.work_dir)
+        .map_err(external)?;
+    if repo.is_empty().map_err(external)? {
+        // Keeping it would leave a branch that can never be updated.
+        fs::remove_dir_all(config.work_dir.join(".git")).map_err(external)?;
+        return Err(Error::Invalid("The repository has no commits yet".into()));
+    }
+    Ok(true)
+}
+
+fn fast_forward(config: &GitConfig) -> Result<Update> {
+    if let Some(lines) = &config.known_hosts {
+        install_known_hosts(lines)?;
+    }
+    let repo = open(config)?;
+    let head = repo.head().map_err(external)?;
+    let branch_ref = head
+        .name()
+        .map_err(|_| Error::Invalid("HEAD is not a branch".into()))?
+        .to_string();
+    let remote_name = repo.branch_upstream_remote(&branch_ref).map_err(external)?;
+    let remote_name = remote_name
+        .as_str()
+        .map_err(|_| Error::Invalid("Remote name is not UTF-8".into()))?;
+    repo.find_remote(remote_name)
+        .map_err(external)?
+        .fetch::<&str>(&[], Some(&mut fetch_options(config)), None)
+        .map_err(external)?;
+
+    let upstream_ref = repo.branch_upstream_name(&branch_ref).map_err(external)?;
+    let upstream_ref = upstream_ref
+        .as_str()
+        .map_err(|_| Error::Invalid("Upstream name is not UTF-8".into()))?;
+    let upstream = repo.find_reference(upstream_ref).map_err(external)?;
+    let target = repo
+        .reference_to_annotated_commit(&upstream)
+        .map_err(external)?;
+    let (analysis, _) = repo.merge_analysis(&[&target]).map_err(external)?;
+    if analysis.is_up_to_date() {
+        return Ok(Update::default());
+    }
+    if !analysis.is_fast_forward() {
+        return Err(Error::Invalid(
+            "The local clone has diverged from its upstream".into(),
+        ));
+    }
+
+    let old_tree = head.peel_to_tree().map_err(external)?;
+    let new_commit = repo.find_commit(target.id()).map_err(external)?;
+    let new_tree = new_commit.tree().map_err(external)?;
+    let diff = repo
+        .diff_tree_to_tree(Some(&old_tree), Some(&new_tree), None)
+        .map_err(external)?;
+    let mut changed_files = Vec::new();
+    for delta in diff.deltas() {
+        for path in [delta.old_file().path(), delta.new_file().path()]
+            .into_iter()
+            .flatten()
+        {
+            let path = path.to_string_lossy().into_owned();
+            if !changed_files.contains(&path) {
+                changed_files.push(path);
+            }
+        }
+    }
+
+    // Files first: if local edits conflict, the branch must not move.
+    repo.checkout_tree(new_commit.as_object(), Some(CheckoutBuilder::new().safe()))
+        .map_err(external)?;
+    repo.find_reference(&branch_ref)
+        .map_err(external)?
+        .set_target(target.id(), "fast-forward")
+        .map_err(external)?;
+    Ok(Update { changed_files })
+}
+
+fn head_commit(config: &GitConfig) -> Result<Commit> {
+    let repo = open(config)?;
+    let commit = repo
+        .head()
+        .and_then(|head| head.peel_to_commit())
+        .map_err(external)?;
+    Ok(Commit {
+        hash: commit.id().to_string(),
+        message: String::from_utf8_lossy(commit.message_bytes())
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
+impl LibGit {
+    pub fn new(config: GitConfig) -> Self {
+        Self {
+            config: Arc::new(config),
+        }
+    }
+
+    async fn run<T: Send + 'static>(&self, work: fn(&GitConfig) -> Result<T>) -> Result<T> {
+        let config = self.config.clone();
+        blocking(move || work(&config)).await
+    }
+}
+
+#[async_trait]
+impl GitRepository for LibGit {
+    async fn ensure_cloned(&self) -> Result<bool> {
+        self.run(clone).await
+    }
+
+    async fn update(&self) -> Result<Update> {
+        self.run(fast_forward).await
+    }
+
+    async fn head(&self) -> Result<Commit> {
+        self.run(head_commit).await
+    }
+}

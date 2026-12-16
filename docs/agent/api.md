@@ -1,0 +1,57 @@
+# HTTP API
+
+All routes are under `/api/v1`. The full description, with message shapes, is
+printed by:
+
+```bash
+git-compose-server openapi
+```
+
+## Authentication
+
+`POST /session` with `{"token": "<ADMIN_TOKEN>"}` returns an HttpOnly cookie that
+every other route needs. Sessions are held in memory, so a restart ends them.
+
+```bash
+curl -c jar -H 'content-type: application/json' \
+  -d '{"token":"..."}' http://localhost:8000/api/v1/session
+curl -b jar http://localhost:8000/api/v1/services
+```
+
+## Routes
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness check; needs no session |
+| `POST`, `GET`, `DELETE /session` | Log in, check, log out |
+| `GET /status` | Agent version, last sync and commit |
+| `POST /sync` | Sync now |
+| `GET /services` | Services and their state |
+| `POST /services/{name}/deployments` | Deploy |
+| `GET /services/{name}/containers` | Containers |
+| `GET /services/{name}/files` | Configuration files, as stored in Git |
+| `GET /services/{name}/secrets` | Which placeholders resolve; never the values |
+| `GET /services/{name}/backups` | Migration backups |
+| `DELETE /services/{name}/backups/{backup}` | Delete one |
+| `POST /containers/{id}/{action}` | `start`, `stop` or `restart` |
+| `GET /containers/{id}/logs` | WebSocket: log text |
+| `GET /containers/{id}/stats` | WebSocket: `{cpu, memory, memory_limit}` |
+| `GET /system/usage` | Docker disk usage |
+| `POST /system/prune` | Prune; `{"include_volumes": true}` also deletes volumes |
+
+State changes finish even if the client disconnects.
+
+## Errors
+
+```json
+{ "error": { "code": "not_found", "message": "Service x not found" } }
+```
+
+| Status | Meaning |
+|---|---|
+| 401 | No valid session |
+| 403 | `Origin` does not match `Host` |
+| 404 | No such route or resource |
+| 422 | The request cannot be carried out as given |
+| 502 | Docker, Git, the vault or Compose failed |
+| 503 | The agent is shutting down |

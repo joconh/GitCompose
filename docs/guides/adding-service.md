@@ -1,0 +1,63 @@
+# Adding a service
+
+## 1. Create a directory
+
+Any directory of the repository that contains a file named `docker-compose.yml`
+is a service, named after the directory. Compose uses that name, lowercased, as
+the project name.
+
+```
+your-services/
+├── existing-service/
+│   └── docker-compose.yml
+└── my-app/
+    └── docker-compose.yml
+```
+
+## 2. Use secrets
+
+Write `<bw:ITEM:FIELD>` where a value belongs:
+
+- `ITEM`: the name or id of the vault item.
+- `FIELD`: `username`, `password` or the name of a custom field.
+
+```yaml
+services:
+  app:
+    image: my-app:1
+    environment:
+      DB_USER: "<bw:app-my-app-db:username>"
+      DB_PASSWORD: "<bw:app-my-app-db:password>"
+      API_KEY: "<bw:app-my-app:api_key>"
+```
+
+- Placeholders are read from `docker-compose.yml` only.
+- **Secrets are passed exactly as stored.** Quotes, `#`, `$`, line breaks and
+  non-ASCII characters all arrive unchanged; do not escape anything. A `$$`
+  in the vault now stays `$$`.
+- The compose file given to Docker holds only `${GIT_COMPOSE_SECRET_n}`
+  references; the values are set as environment variables for that one
+  `docker compose` run.
+- Do not put a `$` directly in front of a placeholder.
+- If any placeholder cannot be resolved, nothing is deployed.
+- Injected values are visible to anyone who can run `docker inspect`.
+
+## 3. Push
+
+```bash
+git add my-app
+git commit -m "Add my-app"
+git push
+```
+
+The agent deploys it with `docker compose up -d --remove-orphans` at its next
+check, or when you press **Force Sync**. A change to any file in the directory
+redeploys the service.
+
+If the deploy fails, fix the cause and press **Redeploy**: a commit that was
+already pulled is not retried.
+
+## Removing a service
+
+Deleting the directory does **not** stop its containers. Remove them on the
+server, for example with `docker compose -p my-app down`.

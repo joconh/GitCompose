@@ -1,0 +1,77 @@
+# Roadmap
+
+git-compose aims to be Argo CD for Docker Compose: a small agent for a single
+Docker host. Milestones are in order; each ships as a minor version.
+
+## Where it stands
+
+The agent polls Git and runs `docker compose up -d` for services whose files
+changed. It does not compare what Git says with what is running, which is the
+main difference from Argo CD. Known gaps:
+
+- A failed deploy is not retried: the commit is already pulled.
+- Changing only a mounted config file may not restart the container.
+- Deleting a service directory leaves its containers running.
+- Manual changes on the server and changed vault secrets go unnoticed.
+- Two directories with the same name collide.
+
+## 1.1: CI and releases
+
+- [x] Publish only after the tests pass
+- [x] Run browser tests and the Docker tests (`docker_live`, `migration_live`,
+      `secrets_live`) in CI; `bitwarden_live` stays manual
+- [x] Build the image on pull requests
+- [x] One version number, from `backend/Cargo.toml`; tags publish numbered
+      releases (see the README)
+- [x] Docker Compose pinned by checksum
+- [x] Dependabot, and a weekly vulnerability audit
+- [x] `GET /api/v1/health`, a Docker `HEALTHCHECK`, and the version in the dashboard
+- [ ] Update Docker Compose from 2.24.6 (needs a test on a real host)
+- [ ] Fix the vulnerabilities `npm audit` reports
+
+## 1.2: reliable deploys
+
+Needed before the sync status can be trusted.
+
+- Persistent state outside the Git clone (SQLite is the proposal)
+- Record every deploy: commit, trigger, times, result, output with secrets removed
+- Retry failed deploys with backoff, also after the agent restarts
+- Recreate containers when mounted files change
+- Escape notification text (Telegram Markdown may reject names with `_`)
+- Report duplicate service names
+- Recover interrupted migrations; check free disk space first
+
+## 1.3: see the state
+
+- Sync status per service: `Synced`, `OutOfSync`, `Failed`, `Progressing`
+- Drift detection, comparing `docker compose config --hash` with the containers'
+  `com.docker.compose.config-hash` label (a short spike comes first)
+- Diff of what runs against what Git wants, secrets masked
+- History tab
+- Signed (HMAC) push webhook; polling stays as the fallback
+
+## 1.4: control
+
+- Sync policy per service: automatic or manual
+- Self-heal: redeploy when drift is found (opt in)
+- Prune: `docker compose down` for deleted directories (opt in, never volumes)
+- Rollback to an earlier commit, pausing automatic sync
+- Deploy order and hooks
+- Flag newer image digests and changed vault secrets
+
+## Later
+
+- Scheduled PostgreSQL backups with retention and restore
+- Custom actions (see [the draft](./docs/guides/custom-actions.md))
+- Security: SSH host keys verified by default, server-side session expiry, login
+  rate limit
+
+## Not planned
+
+Multiple hosts, user accounts and roles, other secret stores. Ideas and pull
+requests for these are welcome in the issues, but they are not on the plan.
+
+## Open questions
+
+- Should self-heal and prune ever be on by default? Proposed: no.
+- How much history to keep? Proposed: the last 50 deploys per service.

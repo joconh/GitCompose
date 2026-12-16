@@ -1,0 +1,21 @@
+[package]
+name = "git-compose-application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+git-compose-domain = { path = "../domain" }
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures = "0.3"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }

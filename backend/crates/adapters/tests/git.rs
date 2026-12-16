@@ -1,0 +1,146 @@
+//! Against a real bare repository on disk.
+use std::fs;
+use std::path::Path;
+
+use git_compose_adapters::git::{GitConfig, LibGit};
+use git_compose_application::ports::GitRepository;
+use git2::{Repository, Signature};
+use tempfile::TempDir;
+
+fn commit(repo: &Repository, file: &str, content: &str, message: &str) {
+    let path = repo.workdir().unwrap().join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(file)).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let who = Signature::now("t", "t@example.com").unwrap();
+    let parent = repo.head().ok().map(|h| h.peel_to_commit().unwrap());
+    let parents: Vec<_> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &who, &who, message, &tree, &parents)
+        .unwrap();
+}
+
+fn push(repo: &Repository) {
+    let branch = repo.head().unwrap().name().unwrap().to_string();
+    repo.find_remote("origin")
+        .unwrap()
+        .push(&[format!("{branch}:{branch}")], None)
+        .unwrap();
+}
+
+struct Fixture {
+    root: TempDir,
+    author: Repository,
+    agent: LibGit,
+}
+
+/// A bare remote, an author clone with one commit, and an agent not yet cloned.
+fn fixture() -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let remote = root.path().join("remote.git");
+    Repository::init_bare(&remote).unwrap();
+    let url = remote.to_str().unwrap().to_string();
+    let author = Repository::init(root.path().join("author")).unwrap();
+    author.remote("origin", &url).unwrap();
+    commit(&author, "web/docker-compose.yml", "v1", "first");
+    push(&author);
+    let head = author.head().unwrap().name().unwrap().to_string();
+    Repository::open_bare(&remote)
+        .unwrap()
+        .set_head(&head)
+        .unwrap();
+    let agent = LibGit::new(GitConfig {
+        url: Some(url),
+        work_dir: root.path().join("work"),
+        ssh_key: None,
+        known_hosts: None,
+    });
+    Fixture {
+        root,
+        author,
+        agent,
+    }
+}
+
+#[tokio::test]
+async fn clones_once() {
+    let f = fixture();
+    assert!(f.agent.ensure_cloned().await.unwrap());
+    assert!(!f.agent.ensure_cloned().await.unwrap());
+    assert_eq!(f.agent.head().await.unwrap().message, "first");
+}
+
+#[tokio::test]
+async fn fast_forwards_and_reports_changed_files() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    assert!(f.agent.update().await.unwrap().changed_files.is_empty());
+
+    commit(&f.author, "web/docker-compose.yml", "v2", "second\n\nbody");
+    commit(&f.author, "db/new.conf", "x", "third");
+    push(&f.author);
+
+    let mut changed = f.agent.update().await.unwrap().changed_files;
+    changed.sort();
+    assert_eq!(changed, ["db/new.conf", "web/docker-compose.yml"]);
+    assert_eq!(f.agent.head().await.unwrap().message, "third");
+    let content = fs::read_to_string(f.root.path().join("work/web/docker-compose.yml")).unwrap();
+    assert_eq!(content, "v2");
+}
+
+#[tokio::test]
+async fn refuses_to_merge_a_diverged_clone() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    let local = Repository::open(f.root.path().join("work")).unwrap();
+    commit(&local, "local.txt", "x", "local only");
+    commit(&f.author, "remote.txt", "y", "remote only");
+    push(&f.author);
+
+    let error = f.agent.update().await.unwrap_err();
+    assert!(error.to_string().contains("diverged"), "{error}");
+    assert!(!f.root.path().join("work/remote.txt").exists());
+}
+
+#[tokio::test]
+async fn cloning_without_a_url_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = LibGit::new(GitConfig {
+        url: None,
+        work_dir: dir.path().to_path_buf(),
+        ssh_key: None,
+        known_hosts: None,
+    });
+    assert!(agent.ensure_cloned().await.is_err());
+}
+
+#[tokio::test]
+async fn recovers_once_an_empty_repository_gets_its_first_commit() {
+    let root = tempfile::tempdir().unwrap();
+    let remote = root.path().join("remote.git");
+    Repository::init_bare(&remote).unwrap();
+    let url = remote.to_str().unwrap().to_string();
+    let agent = LibGit::new(GitConfig {
+        url: Some(url.clone()),
+        work_dir: root.path().join("work"),
+        ssh_key: None,
+        known_hosts: None,
+    });
+    let error = agent.ensure_cloned().await.unwrap_err();
+    assert!(error.to_string().contains("no commits"), "{error}");
+
+    let author = Repository::init(root.path().join("author")).unwrap();
+    author.remote("origin", &url).unwrap();
+    commit(&author, "README.md", "x", "first");
+    push(&author);
+    let head = author.head().unwrap().name().unwrap().to_string();
+    Repository::open_bare(&remote)
+        .unwrap()
+        .set_head(&head)
+        .unwrap();
+
+    assert!(agent.ensure_cloned().await.unwrap());
+    assert_eq!(agent.head().await.unwrap().message, "first");
+}

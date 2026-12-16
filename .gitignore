@@ -1,0 +1,17 @@
+# Runtime
+*.env
+docker-compose-tmp.yml
+
+# Local virtual environments
+.venv/
+venv/
+
+# Test artifacts
+frontend/playwright-report/
+frontend/test-results/
+
+# Project Management
+TASKS.md
+
+# Bitwarden Session
+bw_session.txt
