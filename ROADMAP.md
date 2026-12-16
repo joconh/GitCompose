@@ -33,13 +33,13 @@ main difference from Argo CD. Known gaps:
 
 Needed before the sync status can be trusted.
 
-- Persistent state outside the Git clone (SQLite is the proposal)
-- Record every deploy: commit, trigger, times, result, output with secrets removed
-- Retry failed deploys with backoff, also after the agent restarts
-- Recreate containers when mounted files change
-- Escape notification text (Telegram Markdown may reject names with `_`)
-- Report duplicate service names
-- Recover interrupted migrations; check free disk space first
+- [x] Persistent state outside the Git clone (SQLite is the proposal)
+- [x] Record every deploy: commit, trigger, times, result, output with secrets removed
+- [x] Retry failed deploys with backoff, also after the agent restarts
+- [ ] Recreate containers when mounted files change
+- [ ] Escape notification text (Telegram Markdown may reject names with `_`)
+- [ ] Report duplicate service names
+- [ ] Recover interrupted migrations; check free disk space first
 
 ## 1.3: see the state
 

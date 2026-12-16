@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use git_compose_domain::deploy::{
-    MAX_ATTEMPTS, Outcome, Trigger, needs_recreate, retry_delay, scrub, truncate_tail,
+    MAX_ATTEMPTS, Outcome, Trigger, needs_recreate, next_attempt, retry_delay, scrub, truncate_tail,
 };
 
 #[test]
@@ -118,4 +118,18 @@ fn a_service_in_the_repository_root_owns_every_other_file() {
         "",
         "docker-compose.yml"
     ));
+}
+
+#[test]
+fn the_next_attempt_is_the_delay_after_now() {
+    let now: chrono::DateTime<chrono::Utc> = "2026-03-10T09:08:07Z".parse().unwrap();
+    assert_eq!(
+        next_attempt(1, now),
+        Some(now + chrono::Duration::seconds(60))
+    );
+    assert_eq!(
+        next_attempt(3, now),
+        Some(now + chrono::Duration::seconds(240))
+    );
+    assert_eq!(next_attempt(MAX_ATTEMPTS, now), None);
 }

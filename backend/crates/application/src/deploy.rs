@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::deploy::{
-    DeployRecord, MAX_OUTPUT, Outcome, Trigger, scrub, truncate_tail,
+    DeployRecord, MAX_ATTEMPTS, MAX_OUTPUT, Outcome, Trigger, next_attempt, scrub, truncate_tail,
 };
 use git_compose_domain::secrets::{externalize, find_placeholders};
 
@@ -22,6 +22,7 @@ pub struct DeployDeps {
     pub migrator: Migrator,
     pub git: Arc<dyn GitRepository>,
     pub history: Arc<dyn DeployHistory>,
+    pub retries: Arc<dyn RetryQueue>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -87,19 +88,64 @@ impl Deployer {
         self.remember(name, trigger, started, outcome, output).await;
         match &result {
             Ok(()) => {
+                self.forget_retry(name).await;
                 self.deps
                     .notifier
                     .success(&format!("Deployed successfully:\n`{name}`"))
                     .await
             }
             Err(error) => {
+                let next = self.plan_retry(name).await;
                 self.deps
                     .notifier
-                    .failure(&format!("Deployment failed for `{name}`:\n{error}"))
+                    .failure(&format!("Deployment failed for `{name}`:\n{error}\n{next}"))
                     .await
             }
         }
         result
+    }
+
+    /// Best effort, like the history.
+    async fn forget_retry(&self, name: &str) {
+        if let Err(error) = self.deps.retries.clear(name).await {
+            tracing::warn!(service = name, %error, "could not cancel the retry");
+        }
+    }
+
+    /// Queues the next attempt after a failure, or gives up. Returns a line
+    /// for the notification saying which.
+    async fn plan_retry(&self, name: &str) -> String {
+        let before = match self.deps.retries.get(name).await {
+            Ok(pending) => pending.map_or(0, |p| p.failures),
+            Err(error) => {
+                tracing::warn!(service = name, %error, "could not read the retry queue");
+                0
+            }
+        };
+        let failures = before.saturating_add(1);
+        let now = self.deps.clock.now();
+        let Some(due) = next_attempt(failures, now) else {
+            self.forget_retry(name).await;
+            return format!(
+                "Giving up after {MAX_ATTEMPTS} attempts. Redeploy it, or push a change."
+            );
+        };
+        let retry = PendingRetry {
+            service: name.into(),
+            failures,
+            due,
+        };
+        match self.deps.retries.schedule(&retry).await {
+            Ok(()) => {
+                let minutes = ((due - now).num_seconds() / 60).max(1);
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                format!("Will retry in {minutes} {unit}.")
+            }
+            Err(error) => {
+                tracing::warn!(service = name, %error, "could not schedule a retry");
+                "Could not schedule a retry.".into()
+            }
+        }
     }
 
     /// Best effort: a history that cannot be written must not fail the deploy.

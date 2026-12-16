@@ -145,6 +145,7 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
         notifier: notifier.clone(),
         clock: Arc::new(SystemClock),
     });
+    let store = Arc::new(SqliteStore::open(&root.join(".state/state.db"), 50).unwrap());
     let deployer = Deployer::new(DeployDeps {
         catalog: catalog.clone(),
         compose: Arc::new(ComposeCli::new("docker")),
@@ -157,7 +158,8 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
             ssh_key: None,
             known_hosts: None,
         })),
-        history: Arc::new(SqliteStore::open(&root.join(".state/state.db"), 50).unwrap()),
+        history: store.clone(),
+        retries: store,
         clock: Arc::new(SystemClock),
     });
 

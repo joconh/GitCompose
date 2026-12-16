@@ -226,6 +226,28 @@ pub trait DeployHistory: Send + Sync {
     async fn recent(&self, service: &str, limit: usize) -> Result<Vec<DeployRecord>>;
 }
 
+/// A deploy that failed and will be tried again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRetry {
+    pub service: String,
+    /// Failures in a row so far.
+    pub failures: u32,
+    pub due: DateTime<Utc>,
+}
+
+/// Retries waiting for their time, kept across restarts. One per service.
+#[async_trait]
+pub trait RetryQueue: Send + Sync {
+    async fn get(&self, service: &str) -> Result<Option<PendingRetry>>;
+    /// Replaces any retry the service already has.
+    async fn schedule(&self, retry: &PendingRetry) -> Result<()>;
+    async fn clear(&self, service: &str) -> Result<()>;
+    /// Those whose time has come, the earliest first.
+    async fn due(&self, now: DateTime<Utc>) -> Result<Vec<PendingRetry>>;
+    /// The earliest time of all, if any is waiting.
+    async fn next_due(&self) -> Result<Option<DateTime<Utc>>>;
+}
+
 pub trait Clock: Send + Sync {
     fn now(&self) -> DateTime<Utc>;
 }

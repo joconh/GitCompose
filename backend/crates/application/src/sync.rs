@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::changes::affected_services;
@@ -6,7 +7,7 @@ use git_compose_domain::deploy::Trigger;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::deploy::Deployer;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ports::*;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,6 +24,7 @@ pub struct Synchronizer {
     deployer: Arc<Deployer>,
     notifier: Arc<dyn Notifier>,
     clock: Arc<dyn Clock>,
+    retries: Arc<dyn RetryQueue>,
     status: RwLock<SyncStatus>,
     running: Mutex<()>,
 }
@@ -34,6 +36,7 @@ impl Synchronizer {
         deployer: Arc<Deployer>,
         notifier: Arc<dyn Notifier>,
         clock: Arc<dyn Clock>,
+        retries: Arc<dyn RetryQueue>,
     ) -> Self {
         Self {
             git,
@@ -41,6 +44,7 @@ impl Synchronizer {
             deployer,
             notifier,
             clock,
+            retries,
             status: RwLock::default(),
             running: Mutex::default(),
         }
@@ -67,6 +71,35 @@ impl Synchronizer {
             self.redeploy(&changed).await?;
         }
         Ok(())
+    }
+
+    /// Deploys again the services whose retry is due. They stay queued if the
+    /// agent is shutting down.
+    pub async fn retry_due(&self) -> Result<()> {
+        let _guard = self.running.lock().await;
+        for retry in self.retries.due(self.clock.now()).await? {
+            match self
+                .deployer
+                .deploy_as(&retry.service, Trigger::Retry)
+                .await
+            {
+                // Deleted from the repository since it failed.
+                Err(Error::NotFound(_)) => self.retries.clear(&retry.service).await?,
+                Err(Error::Unavailable(_)) => break,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Time until the next retry is due: zero if one is, `None` if none waits.
+    pub async fn until_next_retry(&self) -> Result<Option<Duration>> {
+        let now = self.clock.now();
+        Ok(self
+            .retries
+            .next_due()
+            .await?
+            .map(|due| (due - now).to_std().unwrap_or(Duration::ZERO)))
     }
 
     async fn pull(&self) -> Result<Vec<String>> {
