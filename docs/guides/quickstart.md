@@ -102,6 +102,15 @@ started, or push a change.
 
 [Add a service](./adding-service.md) or set up a [reverse proxy](./reverse-proxy.md).
 
+## Changed config files
+
+When a commit changes a file in a service's directory other than
+`docker-compose.yml`, for example a mounted `nginx.conf`, the agent recreates
+that service's containers. Compose alone would leave them running with the old
+file. A commit that only changes `docker-compose.yml` is deployed as before,
+and Compose recreates what the new definition needs. If a deploy that had to
+recreate fails, its retries recreate too.
+
 ## Failed deploys
 
 A deploy that fails is tried again after 1 minute, then 2, 4, 8 and 16: six

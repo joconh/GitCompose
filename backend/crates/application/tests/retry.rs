@@ -22,6 +22,7 @@ fn pending(service: &str, failures: u32, due: DateTime<Utc>) -> PendingRetry {
         service: service.into(),
         failures,
         due,
+        recreate: false,
     }
 }
 
@@ -171,4 +172,55 @@ async fn says_how_long_until_the_next_retry() {
     );
     world.with(|s| s.retries.push(pending("api", 1, after(-10))));
     assert_eq!(sync.until_next_retry().await.unwrap(), Some(Duration::ZERO));
+}
+
+fn recreating(mut retry: PendingRetry) -> PendingRetry {
+    retry.recreate = true;
+    retry
+}
+
+#[tokio::test]
+async fn a_failed_recreate_is_retried_as_a_recreate() {
+    let world = failing_web();
+    world
+        .deployer()
+        .deploy_with("web", Trigger::Sync, true)
+        .await
+        .unwrap_err();
+    assert_eq!(retries(&world), [recreating(pending("web", 1, after(60)))]);
+}
+
+#[tokio::test]
+async fn the_recreate_survives_a_later_failure_that_did_not_ask_for_it() {
+    let world = failing_web();
+    world.with(|s| s.retries.push(recreating(pending("web", 1, after(-1)))));
+    world.deployer().deploy("web").await.unwrap_err();
+    assert_eq!(retries(&world), [recreating(pending("web", 2, after(120)))]);
+}
+
+#[tokio::test]
+async fn any_deploy_honours_a_recreate_that_is_still_owed() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.retries.push(recreating(pending("web", 1, after(500)))));
+    world.deployer().deploy("web").await.unwrap();
+    assert_eq!(world.with(|s| s.recreated.clone()), [true]);
+    assert!(retries(&world).is_empty());
+}
+
+#[tokio::test]
+async fn the_retry_of_a_recreate_recreates() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.retries.push(recreating(pending("web", 1, after(-5)))));
+    world.synchronizer().retry_due().await.unwrap();
+    assert_eq!(world.with(|s| s.recreated.clone()), [true]);
+}
+
+#[tokio::test]
+async fn a_plain_deploy_does_not_recreate() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.deployer().deploy("web").await.unwrap();
+    assert_eq!(world.with(|s| s.recreated.clone()), [false]);
 }

@@ -197,10 +197,14 @@ pub trait ComposeRunner: Send + Sync {
     /// `docker compose up`, with `injection` applied for the duration of the
     /// call. An error means it could not be run at all; a run that failed is
     /// reported in the result, with its output.
+    ///
+    /// `force_recreate` replaces the containers even if their definition is
+    /// unchanged, which is the only way a changed mounted file takes effect.
     async fn up(
         &self,
         service: &ServiceDefinition,
         injection: Option<Injection>,
+        force_recreate: bool,
     ) -> Result<ComposeRun>;
 }
 
@@ -233,6 +237,9 @@ pub struct PendingRetry {
     /// Failures in a row so far.
     pub failures: u32,
     pub due: DateTime<Utc>,
+    /// The deploy that failed was to recreate the containers, and the retry
+    /// must too: nothing else would apply what changed.
+    pub recreate: bool,
 }
 
 /// Retries waiting for their time, kept across restarts. One per service.

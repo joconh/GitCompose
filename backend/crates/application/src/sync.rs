@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::changes::affected_services;
-use git_compose_domain::deploy::Trigger;
+use git_compose_domain::deploy::{Trigger, needs_recreate};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::deploy::Deployer;
@@ -126,7 +126,16 @@ impl Synchronizer {
             .map(|s| (s.name.as_str(), s.directory.as_str()))
             .collect();
         for name in affected_services(&changed, &directories) {
-            if let Err(error) = self.deployer.deploy_as(name, Trigger::Sync).await {
+            // Compose does not notice a changed file that is only mounted.
+            let recreate = services.iter().find(|s| s.name == name).is_some_and(|s| {
+                let compose_file = s.compose_path.rsplit('/').next().unwrap_or_default();
+                needs_recreate(&changed, &s.directory, compose_file)
+            });
+            if let Err(error) = self
+                .deployer
+                .deploy_with(name, Trigger::Sync, recreate)
+                .await
+            {
                 tracing::error!(service = name, %error, "deploy failed");
             }
         }

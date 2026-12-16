@@ -11,6 +11,7 @@ fn retry(service: &str, failures: u32, due: &str) -> PendingRetry {
         service: service.into(),
         failures,
         due: at(due),
+        recreate: false,
     }
 }
 
@@ -130,4 +131,49 @@ async fn upgrades_a_database_from_the_first_release_and_keeps_its_history() {
     let pending = retry("web", 1, "2026-03-10T09:10:00Z");
     store.schedule(&pending).await.unwrap();
     assert_eq!(store.get("web").await.unwrap(), Some(pending));
+}
+
+#[tokio::test]
+async fn remembers_that_a_recreate_is_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(&dir);
+    let mut pending = retry("web", 1, "2026-03-10T09:10:00Z");
+    pending.recreate = true;
+    store.schedule(&pending).await.unwrap();
+    assert_eq!(store.get("web").await.unwrap(), Some(pending.clone()));
+    assert_eq!(
+        store.due(at("2026-03-11T00:00:00Z")).await.unwrap(),
+        [pending]
+    );
+}
+
+#[tokio::test]
+async fn upgrades_a_database_with_retries_waiting_without_losing_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    {
+        // Schema version 2: retries had no recreate column.
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE deploys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, service TEXT NOT NULL,
+                    commit_hash TEXT NOT NULL, trigger TEXT NOT NULL,
+                    started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
+                    outcome TEXT NOT NULL, output TEXT NOT NULL);
+                 CREATE INDEX deploys_by_service ON deploys (service, id);
+                 CREATE TABLE retries (
+                    service TEXT PRIMARY KEY, failures INTEGER NOT NULL, due TEXT NOT NULL);
+                 CREATE INDEX retries_by_time ON retries (due);
+                 INSERT INTO retries VALUES ('web', 2, '2026-03-10T09:10:00.000Z');
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+    }
+    let store = SqliteStore::open(&path, 50).unwrap();
+    // A retry queued by the older agent is not a recreate.
+    assert_eq!(
+        store.get("web").await.unwrap(),
+        Some(retry("web", 2, "2026-03-10T09:10:00Z"))
+    );
 }

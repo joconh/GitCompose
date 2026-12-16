@@ -79,6 +79,7 @@ async fn awkward_secrets_reach_the_container_exactly_as_stored() {
                 content: resolved.content,
                 variables: resolved.variables,
             }),
+            false,
         )
         .await
         .unwrap();

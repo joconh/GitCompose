@@ -59,6 +59,7 @@ impl ComposeRunner for ComposeCli {
         &self,
         service: &ServiceDefinition,
         injection: Option<Injection>,
+        force_recreate: bool,
     ) -> Result<ComposeRun> {
         let original = Path::new(&service.compose_path);
         let directory = original
@@ -76,6 +77,7 @@ impl ComposeRunner for ComposeCli {
             .args(["compose", "-f"])
             .arg(file)
             .args(["up", "-d", "--remove-orphans"])
+            .args(force_recreate.then_some("--force-recreate"))
             .current_dir(directory)
             .stdin(Stdio::null())
             .kill_on_drop(true);
