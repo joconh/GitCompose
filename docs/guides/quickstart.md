@@ -101,3 +101,16 @@ started, or push a change.
 ## Next
 
 [Add a service](./adding-service.md) or set up a [reverse proxy](./reverse-proxy.md).
+
+## Failed deploys
+
+A deploy that fails is tried again after 1 minute, then 2, 4, 8 and 16: six
+attempts in all, and a notification says when the next one is. A retry still
+waiting when the agent stops runs after the next start. A deploy that
+succeeds ends the sequence; one that fails again, whatever started it, counts
+as the next attempt. After the last attempt the agent gives up until the
+service is deployed again.
+
+Every attempt is kept in the history with the commit, what started it, the
+result and the output of `docker compose`, from which secrets have been
+removed.

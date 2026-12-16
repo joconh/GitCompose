@@ -42,6 +42,9 @@ pub struct State {
     /// Keeps log streams open after their lines.
     pub follow_logs: bool,
     pub records: Vec<DeployRecord>,
+    /// What `compose up` prints.
+    pub compose_output: String,
+    pub retries: Vec<PendingRetry>,
 }
 
 #[derive(Default, Clone)]
@@ -307,11 +310,22 @@ impl SystemMaintenance for World {
 
 #[async_trait]
 impl ComposeRunner for World {
-    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()> {
+    async fn up(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<ComposeRun> {
         self.with(|s| s.uploaded.push(injection));
         let delay = self.with(|s| s.up_takes);
         tokio::time::sleep(delay).await;
-        self.record(format!("up {}", service.name))
+        let failure = self
+            .record(format!("up {}", service.name))
+            .err()
+            .map(|e| e.to_string());
+        Ok(ComposeRun {
+            output: self.with(|s| s.compose_output.clone()),
+            failure,
+        })
     }
 }
 
@@ -356,6 +370,31 @@ impl DeployHistory for World {
     }
 }
 
+#[async_trait]
+impl RetryQueue for World {
+    async fn get(&self, service: &str) -> Result<Option<PendingRetry>> {
+        Ok(self.with(|s| s.retries.iter().find(|r| r.service == service).cloned()))
+    }
+    async fn schedule(&self, retry: &PendingRetry) -> Result<()> {
+        self.record(format!("retry schedule {}", retry.service))?;
+        self.with(|s| {
+            s.retries.retain(|r| r.service != retry.service);
+            s.retries.push(retry.clone());
+        });
+        Ok(())
+    }
+    async fn clear(&self, service: &str) -> Result<()> {
+        self.with(|s| s.retries.retain(|r| r.service != service));
+        Ok(())
+    }
+    async fn due(&self, now: DateTime<Utc>) -> Result<Vec<PendingRetry>> {
+        Ok(self.with(|s| s.retries.iter().filter(|r| r.due <= now).cloned().collect()))
+    }
+    async fn next_due(&self) -> Result<Option<DateTime<Utc>>> {
+        Ok(self.with(|s| s.retries.iter().map(|r| r.due).min()))
+    }
+}
+
 impl Clock for World {
     fn now(&self) -> DateTime<Utc> {
         "2026-03-10T09:08:07Z".parse().unwrap()
@@ -393,15 +432,22 @@ impl World {
             migrator,
             git: self.arc(),
             history: self.arc(),
+            retries: self.arc(),
             clock: self.arc(),
         }))
     }
 
     pub fn synchronizer(&self) -> Synchronizer {
+        self.synchronizer_for(self.deployer())
+    }
+
+    /// For tests that also act on the deployer the synchronizer uses.
+    pub fn synchronizer_for(&self, deployer: Arc<Deployer>) -> Synchronizer {
         Synchronizer::new(
             self.arc(),
             self.arc(),
-            self.deployer(),
+            deployer,
+            self.arc(),
             self.arc(),
             self.arc(),
         )

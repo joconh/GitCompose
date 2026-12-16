@@ -84,6 +84,12 @@ pub fn retry_delay(failures: u32) -> Option<Duration> {
     Some(delay.min(LONGEST_DELAY))
 }
 
+/// When to try again, given the failures so far in a row and the time now.
+pub fn next_attempt(failures: u32, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let delay = chrono::Duration::from_std(retry_delay(failures)?).ok()?;
+    now.checked_add_signed(delay)
+}
+
 /// The most that is stored per deploy.
 pub const MAX_OUTPUT: usize = 16 * 1024;
 

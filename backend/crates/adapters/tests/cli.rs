@@ -91,6 +91,8 @@ pwd > "$OUT/cwd"
 cp "$3" "$OUT/used"
 printf %s "$GIT_COMPOSE_SECRET_0" > "$OUT/secret_seen"
 ls -l "$3" | cut -c1-10 > "$OUT/mode"
+echo "pulling web"
+echo "warning: slow" >&2
 test ! -e "$OUT/fail"
 "#;
 
@@ -140,8 +142,8 @@ async fn secrets_travel_in_the_environment_and_never_touch_the_disk() {
         if fail {
             fs::write(dir.path().join("fail"), "").unwrap();
         }
-        let result = compose.up(&web, Some(injection())).await;
-        assert_eq!(result.is_err(), fail);
+        let run = compose.up(&web, Some(injection())).await.unwrap();
+        assert_eq!(run.failure.is_some(), fail);
         // The secret reached the process, exactly as given...
         assert_eq!(
             fs::read_to_string(dir.path().join("secret_seen")).unwrap(),
@@ -163,9 +165,30 @@ async fn an_error_never_contains_a_secret() {
     let dir = tempfile::tempdir().unwrap();
     let compose = ComposeCli::new(script(dir.path(), FAKE_DOCKER));
     fs::write(dir.path().join("fail"), "").unwrap();
-    let error = compose
+    let run = compose
         .up(&service(dir.path()), Some(injection()))
         .await
-        .unwrap_err();
-    assert!(!error.to_string().contains("rd"), "{error}");
+        .unwrap();
+    let failure = run.failure.unwrap();
+    assert!(!failure.contains("rd"), "{failure}");
+}
+
+#[tokio::test]
+async fn captures_what_compose_prints_on_both_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let compose = ComposeCli::new(script(dir.path(), FAKE_DOCKER));
+    let run = compose.up(&service(dir.path()), None).await.unwrap();
+    assert_eq!(run.failure, None);
+    assert!(run.output.contains("pulling web"), "{}", run.output);
+    assert!(run.output.contains("warning: slow"), "{}", run.output);
+}
+
+#[tokio::test]
+async fn a_failed_run_still_returns_its_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let compose = ComposeCli::new(script(dir.path(), FAKE_DOCKER));
+    fs::write(dir.path().join("fail"), "").unwrap();
+    let run = compose.up(&service(dir.path()), None).await.unwrap();
+    assert!(run.failure.unwrap().starts_with("docker compose failed"));
+    assert!(run.output.contains("pulling web"));
 }

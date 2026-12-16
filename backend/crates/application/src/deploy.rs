@@ -3,7 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
+use git_compose_domain::deploy::{
+    DeployRecord, MAX_ATTEMPTS, MAX_OUTPUT, Outcome, Trigger, next_attempt, scrub, truncate_tail,
+};
 use git_compose_domain::secrets::{externalize, find_placeholders};
 
 use crate::error::{Error, Result};
@@ -20,6 +22,7 @@ pub struct DeployDeps {
     pub migrator: Migrator,
     pub git: Arc<dyn GitRepository>,
     pub history: Arc<dyn DeployHistory>,
+    pub retries: Arc<dyn RetryQueue>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -76,27 +79,73 @@ impl Deployer {
         }
 
         let started = self.deps.clock.now();
-        let result = self.deploy_locked(&service).await;
+        let (result, printed) = self.deploy_locked(&service).await;
         let (outcome, output) = match &result {
-            Ok(()) => (Outcome::Succeeded, String::new()),
-            Err(error) => (Outcome::Failed, error.to_string()),
+            Ok(()) => (Outcome::Succeeded, printed),
+            Err(error) if printed.is_empty() => (Outcome::Failed, error.to_string()),
+            Err(error) => (Outcome::Failed, format!("{printed}\n\n{error}")),
         };
         self.remember(name, trigger, started, outcome, output).await;
         match &result {
             Ok(()) => {
+                self.forget_retry(name).await;
                 self.deps
                     .notifier
                     .success(&format!("Deployed successfully:\n`{name}`"))
                     .await
             }
             Err(error) => {
+                let next = self.plan_retry(name).await;
                 self.deps
                     .notifier
-                    .failure(&format!("Deployment failed for `{name}`:\n{error}"))
+                    .failure(&format!("Deployment failed for `{name}`:\n{error}\n{next}"))
                     .await
             }
         }
         result
+    }
+
+    /// Best effort, like the history.
+    async fn forget_retry(&self, name: &str) {
+        if let Err(error) = self.deps.retries.clear(name).await {
+            tracing::warn!(service = name, %error, "could not cancel the retry");
+        }
+    }
+
+    /// Queues the next attempt after a failure, or gives up. Returns a line
+    /// for the notification saying which.
+    async fn plan_retry(&self, name: &str) -> String {
+        let before = match self.deps.retries.get(name).await {
+            Ok(pending) => pending.map_or(0, |p| p.failures),
+            Err(error) => {
+                tracing::warn!(service = name, %error, "could not read the retry queue");
+                0
+            }
+        };
+        let failures = before.saturating_add(1);
+        let now = self.deps.clock.now();
+        let Some(due) = next_attempt(failures, now) else {
+            self.forget_retry(name).await;
+            return format!(
+                "Giving up after {MAX_ATTEMPTS} attempts. Redeploy it, or push a change."
+            );
+        };
+        let retry = PendingRetry {
+            service: name.into(),
+            failures,
+            due,
+        };
+        match self.deps.retries.schedule(&retry).await {
+            Ok(()) => {
+                let minutes = ((due - now).num_seconds() / 60).max(1);
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                format!("Will retry in {minutes} {unit}.")
+            }
+            Err(error) => {
+                tracing::warn!(service = name, %error, "could not schedule a retry");
+                "Could not schedule a retry.".into()
+            }
+        }
     }
 
     /// Best effort: a history that cannot be written must not fail the deploy.
@@ -137,13 +186,37 @@ impl Deployer {
         Error::Unavailable(reason.into())
     }
 
-    async fn deploy_locked(&self, service: &ServiceDefinition) -> Result<()> {
+    /// The result, and what compose printed with the secrets hidden.
+    async fn deploy_locked(&self, service: &ServiceDefinition) -> (Result<()>, String) {
         // Secrets first: nothing may be migrated if the deploy cannot follow.
-        let injection = self.resolve_secrets(service).await?;
-        if let Some(plan) = self.deps.migrator.plan(service).await? {
-            self.deps.migrator.run(&plan).await?;
+        let injection = match self.resolve_secrets(service).await {
+            Ok(injection) => injection,
+            Err(error) => return (Err(error), String::new()),
+        };
+        let planned = match self.deps.migrator.plan(service).await {
+            Ok(plan) => plan,
+            Err(error) => return (Err(error), String::new()),
+        };
+        if let Some(plan) = planned
+            && let Err(error) = self.deps.migrator.run(&plan).await
+        {
+            return (Err(error), String::new());
         }
-        self.deps.compose.up(service, injection).await
+        let secrets: Vec<String> = injection
+            .iter()
+            .flat_map(|i| i.variables.iter().map(|(_, value)| value.clone()))
+            .collect();
+        match self.deps.compose.up(service, injection).await {
+            Err(error) => (Err(error), String::new()),
+            Ok(run) => {
+                let known: Vec<&str> = secrets.iter().map(String::as_str).collect();
+                let printed = truncate_tail(&scrub(&run.output, &known), MAX_OUTPUT);
+                match run.failure {
+                    None => (Ok(()), printed),
+                    Some(reason) => (Err(Error::External(reason)), printed),
+                }
+            }
+        }
     }
 
     /// The compose file with its secrets taken out, or `None` if it has none.

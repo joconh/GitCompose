@@ -183,10 +183,25 @@ impl std::fmt::Debug for Injection {
     }
 }
 
+/// What `docker compose up` did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ComposeRun {
+    /// Everything it printed. May echo secrets: scrub it before it is kept.
+    pub output: String,
+    /// Why it failed, in words that are safe to send out. `None` if it worked.
+    pub failure: Option<String>,
+}
+
 #[async_trait]
 pub trait ComposeRunner: Send + Sync {
-    /// `docker compose up`, with `injection` applied for the duration of the call.
-    async fn up(&self, service: &ServiceDefinition, injection: Option<Injection>) -> Result<()>;
+    /// `docker compose up`, with `injection` applied for the duration of the
+    /// call. An error means it could not be run at all; a run that failed is
+    /// reported in the result, with its output.
+    async fn up(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<ComposeRun>;
 }
 
 #[async_trait]
@@ -209,6 +224,28 @@ pub trait DeployHistory: Send + Sync {
     async fn record(&self, record: &DeployRecord) -> Result<()>;
     /// The latest deploys of one service, newest first.
     async fn recent(&self, service: &str, limit: usize) -> Result<Vec<DeployRecord>>;
+}
+
+/// A deploy that failed and will be tried again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRetry {
+    pub service: String,
+    /// Failures in a row so far.
+    pub failures: u32,
+    pub due: DateTime<Utc>,
+}
+
+/// Retries waiting for their time, kept across restarts. One per service.
+#[async_trait]
+pub trait RetryQueue: Send + Sync {
+    async fn get(&self, service: &str) -> Result<Option<PendingRetry>>;
+    /// Replaces any retry the service already has.
+    async fn schedule(&self, retry: &PendingRetry) -> Result<()>;
+    async fn clear(&self, service: &str) -> Result<()>;
+    /// Those whose time has come, the earliest first.
+    async fn due(&self, now: DateTime<Utc>) -> Result<Vec<PendingRetry>>;
+    /// The earliest time of all, if any is waiting.
+    async fn next_due(&self) -> Result<Option<DateTime<Utc>>>;
 }
 
 pub trait Clock: Send + Sync {

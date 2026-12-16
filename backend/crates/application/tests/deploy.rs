@@ -149,3 +149,59 @@ async fn an_unknown_service_leaves_no_record() {
     world.deployer().deploy("ghost").await.unwrap_err();
     assert!(records(&world).is_empty());
 }
+
+#[tokio::test]
+async fn records_what_compose_printed() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.compose_output = "Container web  Started".into());
+    world.deployer().deploy("web").await.unwrap();
+    assert_eq!(records(&world)[0].output, "Container web  Started");
+}
+
+#[tokio::test]
+async fn a_failed_compose_keeps_its_output_and_the_reason() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| {
+        s.compose_output = "pull access denied".into();
+        s.failing.push("up web".into());
+    });
+    world.deployer().deploy("web").await.unwrap_err();
+    assert_eq!(
+        records(&world)[0].output,
+        "pull access denied\n\nup web failed"
+    );
+    // The notification still carries the reason only: output may be long.
+    assert!(world.happened("notify error: Deployment failed for `web`:\nup web failed"));
+}
+
+#[tokio::test]
+async fn secrets_are_scrubbed_from_the_recorded_output() {
+    for fail in [false, true] {
+        let world = World::default();
+        world.add_service("web", "pw: <bw:db:password>");
+        world.with(|s| {
+            s.vault.insert("db".into(), secret("s3cret"));
+            s.compose_output = "connecting with s3cret ok".into();
+            if fail {
+                s.failing.push("up web".into());
+            }
+        });
+        let _ = world.deployer().deploy("web").await;
+        let output = records(&world)[0].output.clone();
+        assert!(!output.contains("s3cret"), "{output}");
+        assert!(output.contains("connecting with *** ok"), "{output}");
+    }
+}
+
+#[tokio::test]
+async fn a_long_output_is_cut_to_its_end() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.compose_output = "x".repeat(100_000) + "THE END");
+    world.deployer().deploy("web").await.unwrap();
+    let output = records(&world)[0].output.clone();
+    assert!(output.len() < 20_000);
+    assert!(output.ends_with("THE END"));
+}

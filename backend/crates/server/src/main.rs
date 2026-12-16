@@ -46,7 +46,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         TELEGRAM_API.into(),
     ));
     let clock = Arc::new(SystemClock);
-    let history = Arc::new(SqliteStore::open(
+    let store = Arc::new(SqliteStore::open(
         &config.state_dir.join("state.db"),
         DEPLOYS_KEPT,
     )?);
@@ -74,7 +74,8 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         notifier: notifier.clone(),
         migrator,
         git: git.clone(),
-        history,
+        history: store.clone(),
+        retries: store.clone(),
         clock: clock.clone(),
     }));
     let synchronizer = Arc::new(Synchronizer::new(
@@ -83,6 +84,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         deployer.clone(),
         notifier,
         clock.clone(),
+        store,
     ));
     let api = router(ApiState::new(
         synchronizer.clone(),
@@ -119,7 +121,31 @@ async fn poll(synchronizer: Arc<Synchronizer>, interval: Duration) {
         if let Err(error) = synchronizer.run().await {
             tracing::error!(%error, "sync failed");
         }
-        tokio::time::sleep(interval).await;
+        wait(&synchronizer, interval).await;
+    }
+}
+
+/// Sleeps for `interval`, waking early to run the retries as they fall due.
+/// Those left over from before a restart run right after the first sync.
+async fn wait(synchronizer: &Synchronizer, interval: Duration) {
+    // A retry that stays due, for example when the database fails, must not
+    // turn this into a busy loop.
+    const SHORTEST: Duration = Duration::from_secs(1);
+    let mut left = interval;
+    while !left.is_zero() {
+        if let Err(error) = synchronizer.retry_due().await {
+            tracing::error!(%error, "retrying failed");
+        }
+        let next = synchronizer
+            .until_next_retry()
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, "could not read the retry queue");
+                None
+            });
+        let step = next.unwrap_or(left).clamp(SHORTEST, left.max(SHORTEST));
+        tokio::time::sleep(step).await;
+        left = left.saturating_sub(step);
     }
 }
 

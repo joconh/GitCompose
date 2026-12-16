@@ -8,7 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::DeployHistory;
+use git_compose_application::ports::{DeployHistory, PendingRetry, RetryQueue};
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use rusqlite::types::Type;
 use rusqlite::{Connection, params};
@@ -17,7 +17,8 @@ use crate::{blocking, external};
 
 /// Each entry upgrades the schema by one version, in order. Never edit one
 /// that has been released: add another.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE deploys (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         service     TEXT NOT NULL,
@@ -29,7 +30,16 @@ const MIGRATIONS: &[&str] = &["
         output      TEXT NOT NULL
     );
     CREATE INDEX deploys_by_service ON deploys (service, id);
-"];
+",
+    "
+    CREATE TABLE retries (
+        service  TEXT PRIMARY KEY,
+        failures INTEGER NOT NULL,
+        due      TEXT NOT NULL
+    );
+    CREATE INDEX retries_by_time ON retries (due);
+",
+];
 
 pub struct SqliteStore {
     connection: Arc<Mutex<Connection>>,
@@ -170,6 +180,75 @@ impl DeployHistory for SqliteStore {
                 })
             })?;
             rows.collect()
+        })
+        .await
+    }
+}
+
+fn retry_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<PendingRetry> {
+    let failures: i64 = row.get(1)?;
+    let due: String = row.get(2)?;
+    Ok(PendingRetry {
+        service: row.get(0)?,
+        failures: u32::try_from(failures).map_err(|e| conversion(e.to_string()))?,
+        due: time(&due)?,
+    })
+}
+
+#[async_trait]
+impl RetryQueue for SqliteStore {
+    async fn get(&self, service: &str) -> Result<Option<PendingRetry>> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            let mut statement = connection
+                .prepare("SELECT service, failures, due FROM retries WHERE service = ?1")?;
+            let mut rows = statement.query_map(params![service], retry_from)?;
+            rows.next().transpose()
+        })
+        .await
+    }
+
+    async fn schedule(&self, retry: &PendingRetry) -> Result<()> {
+        let retry = retry.clone();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO retries (service, failures, due) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (service) DO UPDATE SET failures = ?2, due = ?3",
+                    params![retry.service, i64::from(retry.failures), text(retry.due)],
+                )
+                .map(|_| ())
+        })
+        .await
+    }
+
+    async fn clear(&self, service: &str) -> Result<()> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            connection
+                .execute("DELETE FROM retries WHERE service = ?1", params![service])
+                .map(|_| ())
+        })
+        .await
+    }
+
+    async fn due(&self, now: DateTime<Utc>) -> Result<Vec<PendingRetry>> {
+        self.with(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT service, failures, due FROM retries WHERE due <= ?1 ORDER BY due, service",
+            )?;
+            statement
+                .query_map(params![text(now)], retry_from)?
+                .collect()
+        })
+        .await
+    }
+
+    async fn next_due(&self) -> Result<Option<DateTime<Utc>>> {
+        self.with(move |connection| {
+            let due: Option<String> =
+                connection.query_row("SELECT MIN(due) FROM retries", [], |row| row.get(0))?;
+            due.as_deref().map(time).transpose()
         })
         .await
     }
