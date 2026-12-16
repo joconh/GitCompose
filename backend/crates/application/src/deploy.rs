@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use chrono::{DateTime, Utc};
+use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use git_compose_domain::secrets::{externalize, find_placeholders};
 
 use crate::error::{Error, Result};
@@ -9,12 +11,20 @@ use crate::find_service;
 use crate::migrate::Migrator;
 use crate::ports::*;
 
+/// What a [`Deployer`] works with.
+pub struct DeployDeps {
+    pub catalog: Arc<dyn ServiceCatalog>,
+    pub compose: Arc<dyn ComposeRunner>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub notifier: Arc<dyn Notifier>,
+    pub migrator: Migrator,
+    pub git: Arc<dyn GitRepository>,
+    pub history: Arc<dyn DeployHistory>,
+    pub clock: Arc<dyn Clock>,
+}
+
 pub struct Deployer {
-    catalog: Arc<dyn ServiceCatalog>,
-    compose: Arc<dyn ComposeRunner>,
-    secrets: Arc<dyn SecretStore>,
-    notifier: Arc<dyn Notifier>,
-    migrator: Migrator,
+    deps: DeployDeps,
     /// One lock per service, so scheduled and manual deploys cannot overlap.
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     closing: AtomicBool,
@@ -23,19 +33,9 @@ pub struct Deployer {
 }
 
 impl Deployer {
-    pub fn new(
-        catalog: Arc<dyn ServiceCatalog>,
-        compose: Arc<dyn ComposeRunner>,
-        secrets: Arc<dyn SecretStore>,
-        notifier: Arc<dyn Notifier>,
-        migrator: Migrator,
-    ) -> Self {
+    pub fn new(deps: DeployDeps) -> Self {
         Self {
-            catalog,
-            compose,
-            secrets,
-            notifier,
-            migrator,
+            deps,
             locks: Mutex::default(),
             closing: AtomicBool::new(false),
             active: tokio::sync::RwLock::default(),
@@ -49,8 +49,13 @@ impl Deployer {
         let _idle = self.active.write().await;
     }
 
+    /// A deploy someone asked for.
     pub async fn deploy(&self, name: &str) -> Result<()> {
-        let service = find_service(self.catalog.as_ref(), name).await?;
+        self.deploy_as(name, Trigger::Manual).await
+    }
+
+    pub async fn deploy_as(&self, name: &str, trigger: Trigger) -> Result<()> {
+        let service = find_service(self.deps.catalog.as_ref(), name).await?;
         let lock = self
             .locks
             .lock()
@@ -63,18 +68,30 @@ impl Deployer {
         let _guard = lock.lock().await;
         // Checked after queueing: shutdown may have begun in the meantime.
         if active.is_err() || self.closing.load(Ordering::SeqCst) {
-            return Err(self.skip(name).await);
+            let error = self.skip(name).await;
+            let now = self.deps.clock.now();
+            self.remember(name, trigger, now, Outcome::Skipped, error.to_string())
+                .await;
+            return Err(error);
         }
 
+        let started = self.deps.clock.now();
         let result = self.deploy_locked(&service).await;
+        let (outcome, output) = match &result {
+            Ok(()) => (Outcome::Succeeded, String::new()),
+            Err(error) => (Outcome::Failed, error.to_string()),
+        };
+        self.remember(name, trigger, started, outcome, output).await;
         match &result {
             Ok(()) => {
-                self.notifier
+                self.deps
+                    .notifier
                     .success(&format!("Deployed successfully:\n`{name}`"))
                     .await
             }
             Err(error) => {
-                self.notifier
+                self.deps
+                    .notifier
                     .failure(&format!("Deployment failed for `{name}`:\n{error}"))
                     .await
             }
@@ -82,9 +99,37 @@ impl Deployer {
         result
     }
 
+    /// Best effort: a history that cannot be written must not fail the deploy.
+    async fn remember(
+        &self,
+        name: &str,
+        trigger: Trigger,
+        started_at: DateTime<Utc>,
+        outcome: Outcome,
+        output: String,
+    ) {
+        let commit = match self.deps.git.head().await {
+            Ok(commit) => commit.hash,
+            Err(_) => "unknown".into(),
+        };
+        let record = DeployRecord {
+            service: name.into(),
+            commit,
+            trigger,
+            started_at,
+            finished_at: self.deps.clock.now(),
+            outcome,
+            output,
+        };
+        if let Err(error) = self.deps.history.record(&record).await {
+            tracing::warn!(service = name, %error, "could not record the deploy");
+        }
+    }
+
     async fn skip(&self, name: &str) -> Error {
         let reason = "The agent is shutting down";
-        self.notifier
+        self.deps
+            .notifier
             .failure(&format!(
                 "Deployment skipped for `{name}`:\n{reason}. Redeploy it after the restart."
             ))
@@ -95,26 +140,26 @@ impl Deployer {
     async fn deploy_locked(&self, service: &ServiceDefinition) -> Result<()> {
         // Secrets first: nothing may be migrated if the deploy cannot follow.
         let injection = self.resolve_secrets(service).await?;
-        if let Some(plan) = self.migrator.plan(service).await? {
-            self.migrator.run(&plan).await?;
+        if let Some(plan) = self.deps.migrator.plan(service).await? {
+            self.deps.migrator.run(&plan).await?;
         }
-        self.compose.up(service, injection).await
+        self.deps.compose.up(service, injection).await
     }
 
     /// The compose file with its secrets taken out, or `None` if it has none.
     async fn resolve_secrets(&self, service: &ServiceDefinition) -> Result<Option<Injection>> {
-        let content = self.catalog.read_compose(service).await?;
+        let content = self.deps.catalog.read_compose(service).await?;
         let placeholders = find_placeholders(&content);
         if placeholders.is_empty() {
             return Ok(None);
         }
-        if let Err(error) = self.secrets.refresh().await {
+        if let Err(error) = self.deps.secrets.refresh().await {
             tracing::warn!(%error, "vault refresh failed");
         }
         let mut items = HashMap::new();
         for placeholder in &placeholders {
             if !items.contains_key(&placeholder.item) {
-                let item = self.secrets.item(&placeholder.item).await?;
+                let item = self.deps.secrets.item(&placeholder.item).await?;
                 items.insert(placeholder.item.clone(), item);
             }
         }

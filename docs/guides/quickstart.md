@@ -35,6 +35,7 @@ TELEGRAM_CHAT_ID=
 | `ADMIN_TOKEN` | required | Dashboard login |
 | `GIT_REPO_URL` | none | Repository to watch; without it nothing is polled |
 | `WORK_DIR` | `/data` | Where it is cloned |
+| `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, nothing else |
 | `POLL_INTERVAL` | `300` | Seconds between checks |
 | `SSH_PRIVATE_KEY` | none | Key contents, instead of mounting `/root/.ssh/id_rsa` |
 | `SSH_KNOWN_HOSTS` | none | `known_hosts` lines; without them host keys are **not verified** |

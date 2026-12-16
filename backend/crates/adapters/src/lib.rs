@@ -7,6 +7,7 @@ pub mod compose;
 pub mod docker;
 pub mod git;
 pub mod http;
+pub mod store;
 pub mod telegram;
 
 use std::fmt::Display;

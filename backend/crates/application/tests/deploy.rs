@@ -1,6 +1,7 @@
 mod support;
 
 use git_compose_application::error::Error;
+use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use support::*;
 
 #[tokio::test]
@@ -81,4 +82,70 @@ fn an_injection_never_prints_its_secrets() {
     let shown = format!("{injection:?}");
     assert!(!shown.contains("s3cret"), "{shown}");
     assert!(shown.contains("GIT_COMPOSE_SECRET_0"));
+}
+
+fn records(world: &World) -> Vec<DeployRecord> {
+    world.with(|s| s.records.clone())
+}
+
+#[tokio::test]
+async fn records_a_successful_deploy() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.deployer().deploy("web").await.unwrap();
+    let [record] = records(&world).try_into().unwrap();
+    assert_eq!(record.service, "web");
+    assert_eq!(record.commit, "abc123");
+    assert_eq!(record.trigger, Trigger::Manual);
+    assert_eq!(record.outcome, Outcome::Succeeded);
+    assert_eq!(record.output, "");
+}
+
+#[tokio::test]
+async fn records_why_a_deploy_failed() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.failing.push("up web".into()));
+    world.deployer().deploy("web").await.unwrap_err();
+    let [record] = records(&world).try_into().unwrap();
+    assert_eq!(record.outcome, Outcome::Failed);
+    assert_eq!(record.output, "up web failed");
+}
+
+#[tokio::test]
+async fn a_deploy_stopped_before_compose_is_recorded_too() {
+    let world = World::default();
+    world.add_service("web", "pw: <bw:gone:password>");
+    world.deployer().deploy("web").await.unwrap_err();
+    let [record] = records(&world).try_into().unwrap();
+    assert_eq!(record.outcome, Outcome::Failed);
+    assert_eq!(record.output, "Unresolved secrets: <bw:gone:password>");
+}
+
+#[tokio::test]
+async fn a_deploy_the_caller_names_a_trigger_for_keeps_it() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world
+        .deployer()
+        .deploy_as("web", Trigger::Retry)
+        .await
+        .unwrap();
+    assert_eq!(records(&world)[0].trigger, Trigger::Retry);
+}
+
+#[tokio::test]
+async fn a_deploy_that_cannot_be_written_to_the_history_still_succeeds() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    world.with(|s| s.failing.push("history record".into()));
+    world.deployer().deploy("web").await.unwrap();
+    assert!(world.happened("up web"));
+}
+
+#[tokio::test]
+async fn an_unknown_service_leaves_no_record() {
+    let world = World::default();
+    world.deployer().deploy("ghost").await.unwrap_err();
+    assert!(records(&world).is_empty());
 }

@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures::stream::BoxStream;
 use git_compose_domain::container::ContainerSnapshot;
+use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::secrets::VaultItem;
 use git_compose_domain::system::{DiskUsage, PruneReport};
 
@@ -200,6 +201,14 @@ pub trait Notifier: Send + Sync {
     /// Best effort: delivery problems must not fail the operation.
     async fn success(&self, message: &str);
     async fn failure(&self, message: &str);
+}
+
+/// What was deployed, kept across restarts.
+#[async_trait]
+pub trait DeployHistory: Send + Sync {
+    async fn record(&self, record: &DeployRecord) -> Result<()>;
+    /// The latest deploys of one service, newest first.
+    async fn recent(&self, service: &str, limit: usize) -> Result<Vec<DeployRecord>>;
 }
 
 pub trait Clock: Send + Sync {

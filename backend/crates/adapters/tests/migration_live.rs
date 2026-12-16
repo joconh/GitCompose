@@ -11,8 +11,10 @@ use git_compose_adapters::catalog::FileCatalog;
 use git_compose_adapters::clock::SystemClock;
 use git_compose_adapters::compose::ComposeCli;
 use git_compose_adapters::docker::DockerEngine;
+use git_compose_adapters::git::{GitConfig, LibGit};
+use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::Telegram;
-use git_compose_application::{Backups, Deployer, MigrationDeps, Migrator};
+use git_compose_application::{Backups, DeployDeps, Deployer, MigrationDeps, Migrator};
 
 const PROJECT: &str = "gc-test-db";
 const DATABASE: &str = "gc-test-pg";
@@ -143,13 +145,21 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
         notifier: notifier.clone(),
         clock: Arc::new(SystemClock),
     });
-    let deployer = Deployer::new(
-        catalog.clone(),
-        Arc::new(ComposeCli::new("docker")),
+    let deployer = Deployer::new(DeployDeps {
+        catalog: catalog.clone(),
+        compose: Arc::new(ComposeCli::new("docker")),
         secrets,
         notifier,
         migrator,
-    );
+        git: Arc::new(LibGit::new(GitConfig {
+            url: None,
+            work_dir: root.clone(),
+            ssh_key: None,
+            known_hosts: None,
+        })),
+        history: Arc::new(SqliteStore::open(&root.join(".state/state.db"), 50).unwrap()),
+        clock: Arc::new(SystemClock),
+    });
 
     // Version 16 with some data and a client that depends on it.
     compose_file(&root, 16, "app");

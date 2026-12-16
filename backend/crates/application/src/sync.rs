@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::changes::affected_services;
+use git_compose_domain::deploy::Trigger;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::deploy::Deployer;
@@ -92,7 +93,7 @@ impl Synchronizer {
             .map(|s| (s.name.as_str(), s.directory.as_str()))
             .collect();
         for name in affected_services(&changed, &directories) {
-            if let Err(error) = self.deployer.deploy(name).await {
+            if let Err(error) = self.deployer.deploy_as(name, Trigger::Sync).await {
                 tracing::error!(service = name, %error, "deploy failed");
             }
         }

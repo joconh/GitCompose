@@ -10,7 +10,7 @@ mod migrate;
 mod sync;
 
 pub use backups::{Backup, Backups};
-pub use deploy::Deployer;
+pub use deploy::{DeployDeps, Deployer};
 pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
 pub use sync::{SyncStatus, Synchronizer};
