@@ -41,8 +41,8 @@ RUN curl -fL "https://github.com/bitwarden/clients/releases/download/cli-v${BW_V
 # Docker Compose plugin, verified by checksum like the Bitwarden CLI.
 # To update: pick a release on https://github.com/docker/compose/releases and
 # take the sha256 of docker-compose-linux-x86_64 from its checksums.txt.
-ARG COMPOSE_VERSION=v2.24.6
-ARG COMPOSE_SHA256=eca30ae32dc451f9e6d6c8ddce078a76f23b355c3ca0ab391d58f59e87c0d310
+ARG COMPOSE_VERSION=v5.8.1
+ARG COMPOSE_SHA256=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
 RUN mkdir -p /usr/libexec/docker/cli-plugins \
     && curl -fSL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64" -o /usr/libexec/docker/cli-plugins/docker-compose \
     && echo "${COMPOSE_SHA256}  /usr/libexec/docker/cli-plugins/docker-compose" | sha256sum -c - \
