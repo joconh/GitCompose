@@ -26,7 +26,7 @@ main difference from Argo CD. Known gaps:
 - [x] Docker Compose pinned by checksum
 - [x] Dependabot, and a weekly vulnerability audit
 - [x] `GET /api/v1/health`, a Docker `HEALTHCHECK`, and the version in the dashboard
-- [ ] Update Docker Compose from 2.24.6 (needs a test on a real host)
+- [x] Update Docker Compose to 5.8.1 (CI runs the Docker tests; check on a real host before releasing)
 - [x] Fix the vulnerabilities `npm audit` reports (`overrides` in `frontend/package.json`; drop them once upstream releases catch up)
 
 ## 1.2: reliable deploys
