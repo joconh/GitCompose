@@ -179,3 +179,17 @@ async fn deletes_only_well_formed_backups_of_the_service() {
         .unwrap();
     assert!(world.happened("rm /srv/db/data_bkp_20260101000000"));
 }
+
+#[tokio::test]
+async fn deploys_started_by_a_sync_are_recorded_as_such() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.with(|s| s.changed_files = vec!["web/f".into()]);
+    world.synchronizer().run().await.unwrap();
+    let records = world.with(|s| s.records.clone());
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].trigger,
+        git_compose_domain::deploy::Trigger::Sync
+    );
+}

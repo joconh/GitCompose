@@ -74,3 +74,18 @@ async fn a_queued_deploy_is_dropped_rather_than_started() {
     assert!(matches!(queued.await.unwrap(), Err(Error::Unavailable(_))));
     assert_eq!(world.with(|s| s.uploaded.len()), 1);
 }
+
+#[tokio::test]
+async fn a_deploy_refused_during_shutdown_is_recorded_as_skipped() {
+    let world = World::default();
+    world.add_service("web", "image: nginx");
+    let deployer = world.deployer();
+    deployer.shutdown().await;
+    deployer.deploy("web").await.unwrap_err();
+    let records = world.with(|s| s.records.clone());
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].outcome,
+        git_compose_domain::deploy::Outcome::Skipped
+    );
+}

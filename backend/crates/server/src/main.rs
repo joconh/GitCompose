@@ -15,9 +15,10 @@ use git_compose_adapters::compose::ComposeCli;
 use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
 use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
+use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
-    Backups, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
+    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -25,6 +26,9 @@ use tracing_subscriber::EnvFilter;
 
 use config::Config;
 use shutdown::{Outcome, shutdown};
+
+/// Deploys kept per service in the history.
+const DEPLOYS_KEPT: usize = 50;
 
 struct App {
     router: Router,
@@ -42,6 +46,10 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         TELEGRAM_API.into(),
     ));
     let clock = Arc::new(SystemClock);
+    let history = Arc::new(SqliteStore::open(
+        &config.state_dir.join("state.db"),
+        DEPLOYS_KEPT,
+    )?);
     let git = Arc::new(LibGit::new(GitConfig {
         url: config.repo_url,
         work_dir: config.work_dir,
@@ -59,13 +67,16 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         notifier: notifier.clone(),
         clock: clock.clone(),
     });
-    let deployer = Arc::new(Deployer::new(
-        catalog.clone(),
-        Arc::new(ComposeCli::new("docker")),
-        secrets.clone(),
-        notifier.clone(),
+    let deployer = Arc::new(Deployer::new(DeployDeps {
+        catalog: catalog.clone(),
+        compose: Arc::new(ComposeCli::new("docker")),
+        secrets: secrets.clone(),
+        notifier: notifier.clone(),
         migrator,
-    ));
+        git: git.clone(),
+        history,
+        clock: clock.clone(),
+    }));
     let synchronizer = Arc::new(Synchronizer::new(
         git,
         catalog.clone(),

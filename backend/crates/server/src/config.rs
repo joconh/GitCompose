@@ -8,6 +8,8 @@ use git_compose_adapters::bitwarden::BitwardenConfig;
 pub struct Config {
     pub repo_url: Option<String>,
     pub work_dir: PathBuf,
+    /// Holds the database. Outside the Git tree's tracked files, and ignored by the catalog.
+    pub state_dir: PathBuf,
     pub poll_interval: Duration,
     pub ssh_key: Option<String>,
     pub known_hosts: Option<String>,
@@ -33,9 +35,13 @@ impl Config {
                 .filter(|n| *n > 0)
                 .ok_or_else(|| format!("{name} must be a positive number")),
         };
+        let work_dir = get("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from);
         Ok(Self {
             repo_url: get("GIT_REPO_URL"),
-            work_dir: get("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from),
+            // Hidden directories are skipped when services are looked for.
+            state_dir: get("STATE_DIR")
+                .map_or_else(|| work_dir.join(".git-compose"), PathBuf::from),
+            work_dir,
             poll_interval: Duration::from_secs(number("POLL_INTERVAL", 300)?),
             ssh_key: get("SSH_PRIVATE_KEY"),
             known_hosts: get("SSH_KNOWN_HOSTS"),
@@ -83,6 +89,7 @@ mod tests {
     fn keeps_the_existing_defaults() {
         let config = read(&[("ADMIN_TOKEN", "t")]).unwrap();
         assert_eq!(config.work_dir, PathBuf::from("/data"));
+        assert_eq!(config.state_dir, PathBuf::from("/data/.git-compose"));
         assert_eq!(config.poll_interval, Duration::from_secs(300));
         assert_eq!(config.port, 8000);
         assert_eq!(config.bitwarden.server, None);
@@ -118,6 +125,14 @@ mod tests {
         assert!(config.bitwarden.insecure_tls);
         assert_eq!(config.telegram_token.as_deref(), Some("bot"));
         assert_eq!(config.telegram_chat.as_deref(), Some("chat"));
+    }
+
+    #[test]
+    fn the_state_directory_follows_the_work_directory_unless_set() {
+        let moved = read(&[("ADMIN_TOKEN", "t"), ("WORK_DIR", "/w")]).unwrap();
+        assert_eq!(moved.state_dir, PathBuf::from("/w/.git-compose"));
+        let set = read(&[("ADMIN_TOKEN", "t"), ("STATE_DIR", "/s")]).unwrap();
+        assert_eq!(set.state_dir, PathBuf::from("/s"));
     }
 
     #[test]

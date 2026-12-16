@@ -11,9 +11,10 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
+    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
+use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::secrets::VaultItem;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 
@@ -40,6 +41,7 @@ pub struct State {
     pub pruned_volumes: Option<bool>,
     /// Keeps log streams open after their lines.
     pub follow_logs: bool,
+    pub records: Vec<DeployRecord>,
 }
 
 #[derive(Default, Clone)]
@@ -334,6 +336,26 @@ impl Notifier for World {
     }
 }
 
+#[async_trait]
+impl DeployHistory for World {
+    async fn record(&self, record: &DeployRecord) -> Result<()> {
+        self.record("history record".into())?;
+        self.with(|s| s.records.push(record.clone()));
+        Ok(())
+    }
+    async fn recent(&self, service: &str, limit: usize) -> Result<Vec<DeployRecord>> {
+        Ok(self.with(|s| {
+            s.records
+                .iter()
+                .rev()
+                .filter(|r| r.service == service)
+                .take(limit)
+                .cloned()
+                .collect()
+        }))
+    }
+}
+
 impl Clock for World {
     fn now(&self) -> DateTime<Utc> {
         "2026-03-10T09:08:07Z".parse().unwrap()
@@ -363,13 +385,16 @@ impl World {
             notifier: self.arc(),
             clock: self.arc(),
         });
-        Arc::new(Deployer::new(
-            self.arc(),
-            self.arc(),
-            self.arc(),
-            self.arc(),
+        Arc::new(Deployer::new(DeployDeps {
+            catalog: self.arc(),
+            compose: self.arc(),
+            secrets: self.arc(),
+            notifier: self.arc(),
             migrator,
-        ))
+            git: self.arc(),
+            history: self.arc(),
+            clock: self.arc(),
+        }))
     }
 
     pub fn synchronizer(&self) -> Synchronizer {
