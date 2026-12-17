@@ -12,10 +12,10 @@ services:
     image: postgres:17-alpine
     container_name: postgres
     labels:
-      gitops.migration.enabled: "true"
-      gitops.migration.driver: postgres
-      gitops.migration.user: postgres                       # runs pg_dumpall
-      gitops.migration.volume_path: /var/lib/postgresql/data
+      gitcompose.migration.enabled: "true"
+      gitcompose.migration.driver: postgres
+      gitcompose.migration.user: postgres                       # runs pg_dumpall
+      gitcompose.migration.volume_path: /var/lib/postgresql/data
     environment:
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -24,7 +24,7 @@ services:
   # In any compose file: stopped during the migration.
   api:
     labels:
-      gitops.depends_on: postgres                           # the container name
+      gitcompose.depends_on: postgres                           # the container name
 ```
 
 - `volume_path` must be where the data volume is mounted.
@@ -38,7 +38,7 @@ services:
 
 ## What happens
 
-1. Running containers labelled `gitops.depends_on` are stopped.
+1. Running containers labelled `gitcompose.depends_on` are stopped.
 2. A temporary server of the new version starts on an empty directory.
 3. `pg_dumpall` from the old server is restored into it.
 4. The old server stops. Its directory is renamed to
@@ -51,7 +51,7 @@ deploy is aborted and you are notified.
 ## Limits
 
 - **There is downtime** for dependents and for the database.
-- Writes made during the dump by clients **without** `gitops.depends_on` are lost.
+- Writes made during the dump by clients **without** `gitcompose.depends_on` are lost.
 - You need free disk space for a second copy.
 - Extensions must exist in the new image.
 - Only the `postgres` driver exists.

@@ -86,27 +86,27 @@ async fn reads_the_sync_policy_from_labels_in_either_form() {
     let cases = [
         ("services:\n  a:\n    image: x\n", Automatic),
         (
-            "services:\n  a:\n    labels:\n      gitops.sync: manual\n",
+            "services:\n  a:\n    labels:\n      gitcompose.sync: manual\n",
             Manual,
         ),
         (
-            "services:\n  a:\n    labels:\n      - traefik.enable=true\n      - gitops.sync=manual\n",
+            "services:\n  a:\n    labels:\n      - traefik.enable=true\n      - gitcompose.sync=manual\n",
             Manual,
         ),
         (
-            "services:\n  a:\n    labels:\n      gitops.sync: automatic\n",
+            "services:\n  a:\n    labels:\n      gitcompose.sync: automatic\n",
             Automatic,
         ),
         (
-            "services:\n  a:\n    labels:\n      gitops.sync: manul\n",
+            "services:\n  a:\n    labels:\n      gitcompose.sync: manul\n",
             Manual,
         ),
         (
-            "services:\n  a:\n    labels:\n      gitops.sync: true\n",
+            "services:\n  a:\n    labels:\n      gitcompose.sync: true\n",
             Manual,
         ),
         (
-            "services:\n  a:\n    image: x\n  b:\n    labels: [\"gitops.sync=manual\"]\n",
+            "services:\n  a:\n    image: x\n  b:\n    labels: [\"gitcompose.sync=manual\"]\n",
             Manual,
         ),
     ];

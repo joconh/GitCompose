@@ -66,14 +66,14 @@ server, for example with `docker compose -p my-app down`.
 
 By default a service is redeployed when its files change in Git. To deploy it
 only when you ask, add a label to any service of its compose file, like the
-other `gitops.*` labels:
+other `gitcompose.*` labels:
 
 ```yaml
 services:
   app:
     image: myapp:1
     labels:
-      gitops.sync: manual   # or "automatic", the default
+      gitcompose.sync: manual   # or "automatic", the default
 ```
 
 - A change in Git then shows the service as **Out of sync**, and nothing is

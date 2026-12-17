@@ -29,10 +29,10 @@
     image: postgres:17-alpine
     container_name: postgres
     labels:
-      gitops.migration.enabled: &quot;true&quot;
-      gitops.migration.driver: postgres
-      gitops.migration.user: postgres                       # runs pg_dumpall
-      gitops.migration.volume_path: /var/lib/postgresql/data
+      gitcompose.migration.enabled: &quot;true&quot;
+      gitcompose.migration.driver: postgres
+      gitcompose.migration.user: postgres                       # runs pg_dumpall
+      gitcompose.migration.volume_path: /var/lib/postgresql/data
     environment:
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -41,7 +41,7 @@
   # In any compose file: stopped during the migration.
   api:
     labels:
-      gitops.depends_on: postgres                           # the container name</code></pre>
+      gitcompose.depends_on: postgres                           # the container name</code></pre>
 <ul>
 <li><code>volume_path</code> must be where the data volume is mounted.</li>
 <li><strong><code>PGDATA</code> must be inside <code>volume_path</code></strong>, and not on another volume mounted deeper. Only that volume is swapped, so otherwise the agent refuses to migrate and changes nothing.</li>
@@ -52,7 +52,7 @@
 <h2 id="what-happens">What happens</h2>
 <ol>
 <li>The agent checks there is room for a second copy of the data, plus 20%.</li>
-<li>Running containers labelled <code>gitops.depends_on</code> are stopped.</li>
+<li>Running containers labelled <code>gitcompose.depends_on</code> are stopped.</li>
 <li>A temporary server of the new version starts on an empty directory.</li>
 <li><code>pg_dumpall</code> from the old server is restored into it.</li>
 <li>The old server stops. Its directory is renamed to <code>&lt;name&gt;_bkp_YYYYMMDDHHMMSS</code> and the new one takes its place.</li>
@@ -63,7 +63,7 @@
 <h2 id="limits">Limits</h2>
 <ul>
 <li><strong>There is downtime</strong> for dependents and for the database.</li>
-<li>Writes made during the dump by clients <strong>without</strong> <code>gitops.depends_on</code> are lost.</li>
+<li>Writes made during the dump by clients <strong>without</strong> <code>gitcompose.depends_on</code> are lost.</li>
 <li>Extensions must exist in the new image.</li>
 <li>Only the <code>postgres</code> driver exists.</li>
 <li>Take your own backup before a major upgrade.</li>

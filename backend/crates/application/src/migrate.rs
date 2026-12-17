@@ -23,7 +23,7 @@ const LABEL_COMPOSE_SERVICE: &str = "com.docker.compose.service";
 
 /// What differs between database engines.
 pub trait DatabaseDriver: Send + Sync {
-    /// Value of the `gitops.migration.driver` label.
+    /// Value of the `gitcompose.migration.driver` label.
     fn name(&self) -> &'static str;
     /// Where inside the container the server keeps its data.
     fn data_path(&self, blue: &HashMap<String, String>) -> String;
@@ -173,7 +173,7 @@ fn ensure_data_is_in_volume(data_path: &str, volume_path: &str, mounts: &[Mount]
     }
     Err(Error::Invalid(format!(
         "Refusing to migrate: PGDATA ({data_path}) is not stored in the volume mounted at \
-         {volume_path}. Fix PGDATA or gitops.migration.volume_path."
+         {volume_path}. Fix PGDATA or gitcompose.migration.volume_path."
     )))
 }
 

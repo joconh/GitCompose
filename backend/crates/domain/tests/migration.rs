@@ -41,8 +41,8 @@ fn labels(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 #[test]
 fn reads_the_policy_from_labels_with_defaults() {
     let policy = MigrationPolicy::from_labels(&labels(&[
-        ("gitops.migration.enabled", "true"),
-        ("gitops.migration.driver", "postgres"),
+        ("gitcompose.migration.enabled", "true"),
+        ("gitcompose.migration.driver", "postgres"),
     ]))
     .unwrap();
     assert_eq!(policy.driver, "postgres");
@@ -54,10 +54,10 @@ fn reads_the_policy_from_labels_with_defaults() {
 #[test]
 fn label_overrides_win() {
     let policy = MigrationPolicy::from_labels(&labels(&[
-        ("gitops.migration.enabled", "TRUE"),
-        ("gitops.migration.driver", "postgres"),
-        ("gitops.migration.user", "app"),
-        ("gitops.migration.volume_path", "/pg"),
+        ("gitcompose.migration.enabled", "TRUE"),
+        ("gitcompose.migration.driver", "postgres"),
+        ("gitcompose.migration.user", "app"),
+        ("gitcompose.migration.volume_path", "/pg"),
     ]))
     .unwrap();
     assert_eq!(
@@ -69,10 +69,12 @@ fn label_overrides_win() {
 #[test]
 fn no_policy_without_enabled_and_driver() {
     assert!(
-        MigrationPolicy::from_labels(&labels(&[("gitops.migration.driver", "postgres")])).is_none()
+        MigrationPolicy::from_labels(&labels(&[("gitcompose.migration.driver", "postgres")]))
+            .is_none()
     );
     assert!(
-        MigrationPolicy::from_labels(&labels(&[("gitops.migration.enabled", "true")])).is_none()
+        MigrationPolicy::from_labels(&labels(&[("gitcompose.migration.enabled", "true")]))
+            .is_none()
     );
 }
 

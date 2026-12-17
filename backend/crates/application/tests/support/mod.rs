@@ -130,8 +130,8 @@ pub fn add_database(world: &World) {
     db.image = "postgres:16".into();
     for (key, value) in [
         ("com.docker.compose.service", "postgres"),
-        ("gitops.migration.enabled", "true"),
-        ("gitops.migration.driver", "postgres"),
+        ("gitcompose.migration.enabled", "true"),
+        ("gitcompose.migration.driver", "postgres"),
     ] {
         db.labels.insert(key.into(), value.into());
     }
@@ -147,7 +147,7 @@ pub fn add_database(world: &World) {
     let mut dependent = container("api", "api", "running");
     dependent
         .labels
-        .insert("gitops.depends_on".into(), "pg".into());
+        .insert("gitcompose.depends_on".into(), "pg".into());
     world.add_service("db", "services: {}");
     world.with(|s| {
         s.containers.extend([db, dependent]);

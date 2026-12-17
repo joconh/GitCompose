@@ -89,7 +89,7 @@ async fn describes_containers() {
     c.snapshot.health = Some("healthy".into());
     c.snapshot.started_at = Some("2026-03-10T09:08:00Z".into());
     c.labels
-        .insert("gitops.migration.enabled".into(), "true".into());
+        .insert("gitcompose.migration.enabled".into(), "true".into());
     world.with(|s| s.containers = vec![c]);
     let view = world.inspector().containers("web").await.unwrap().remove(0);
     assert_eq!(view.id, "web-10123456");

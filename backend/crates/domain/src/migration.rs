@@ -2,14 +2,14 @@ use std::collections::HashMap;
 
 use crate::backup::BackupName;
 
-const LABEL_ENABLED: &str = "gitops.migration.enabled";
-const LABEL_DRIVER: &str = "gitops.migration.driver";
-const LABEL_STRATEGY: &str = "gitops.migration.strategy";
-const LABEL_USER: &str = "gitops.migration.user";
-const LABEL_VOLUME_PATH: &str = "gitops.migration.volume_path";
+const LABEL_ENABLED: &str = "gitcompose.migration.enabled";
+const LABEL_DRIVER: &str = "gitcompose.migration.driver";
+const LABEL_STRATEGY: &str = "gitcompose.migration.strategy";
+const LABEL_USER: &str = "gitcompose.migration.user";
+const LABEL_VOLUME_PATH: &str = "gitcompose.migration.volume_path";
 
 /// Containers that must be stopped while the named container is migrated.
-pub const LABEL_DEPENDS_ON: &str = "gitops.depends_on";
+pub const LABEL_DEPENDS_ON: &str = "gitcompose.depends_on";
 pub const DEFAULT_VOLUME_PATH: &str = "/var/lib/postgresql/data";
 
 pub fn is_enabled(labels: &HashMap<String, String>) -> bool {
