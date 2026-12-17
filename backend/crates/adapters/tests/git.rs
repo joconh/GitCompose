@@ -174,3 +174,83 @@ async fn lists_the_files_that_differ_between_two_commits() {
             .is_err()
     );
 }
+
+fn agent_in(root: &Path, url: &str, work: &Path) -> LibGit {
+    let _ = root;
+    LibGit::new(GitConfig {
+        url: Some(url.to_string()),
+        work_dir: work.to_path_buf(),
+        ssh_key: None,
+        known_hosts: None,
+    })
+}
+
+fn url_of(f: &Fixture) -> String {
+    f.root
+        .path()
+        .join("remote.git")
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn clones_into_a_directory_that_already_holds_the_agents_own_files() {
+    // By default the database is in the work directory and is created first.
+    let f = fixture();
+    let work = f.root.path().join("occupied");
+    fs::create_dir_all(work.join(".git-compose")).unwrap();
+    fs::write(work.join(".git-compose/state.db"), "data").unwrap();
+    let agent = agent_in(f.root.path(), &url_of(&f), &work);
+
+    assert!(agent.ensure_cloned().await.unwrap());
+    assert!(!agent.ensure_cloned().await.unwrap());
+    assert_eq!(agent.head().await.unwrap().message, "first");
+    assert!(work.join("web/docker-compose.yml").exists());
+    assert_eq!(
+        fs::read_to_string(work.join(".git-compose/state.db")).unwrap(),
+        "data"
+    );
+    assert!(!work.join(".clone-in-progress").exists());
+    // The clone is a working one: it can be updated.
+    commit(&f.author, "web/nginx.conf", "x", "second");
+    push(&f.author);
+    let update = agent.update().await.unwrap();
+    assert_eq!(update.changed_files, ["web/nginx.conf"]);
+}
+
+#[tokio::test]
+async fn refuses_to_overwrite_a_file_that_is_in_the_way_and_moves_nothing() {
+    let f = fixture();
+    let work = f.root.path().join("occupied");
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(work.join("web")).unwrap();
+    fs::write(work.join("web/mine.txt"), "keep").unwrap();
+    let agent = agent_in(f.root.path(), &url_of(&f), &work);
+
+    let error = agent.ensure_cloned().await.unwrap_err();
+    assert!(error.to_string().contains("web"), "{error}");
+    assert!(!work.join(".git").exists());
+    assert!(!work.join(".clone-in-progress").exists());
+    assert_eq!(
+        fs::read_to_string(work.join("web/mine.txt")).unwrap(),
+        "keep"
+    );
+    assert!(!work.join("web/docker-compose.yml").exists());
+}
+
+#[tokio::test]
+async fn an_empty_repository_beside_existing_files_is_not_kept_half_cloned() {
+    let root = tempfile::tempdir().unwrap();
+    let remote = root.path().join("remote.git");
+    Repository::init_bare(&remote).unwrap();
+    let work = root.path().join("work");
+    fs::create_dir_all(work.join(".git-compose")).unwrap();
+    let agent = agent_in(root.path(), remote.to_str().unwrap(), &work);
+
+    let error = agent.ensure_cloned().await.unwrap_err();
+    assert!(error.to_string().contains("no commits"), "{error}");
+    assert!(!work.join(".git").exists());
+    assert!(!work.join(".clone-in-progress").exists());
+    assert!(work.join(".git-compose").exists());
+}
