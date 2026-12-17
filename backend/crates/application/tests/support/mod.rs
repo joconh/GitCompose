@@ -37,6 +37,7 @@ pub struct State {
     pub disk: Option<DiskSpace>,
     pub hashes: BTreeMap<String, String>,
     pub head: String,
+    pub head_fails: bool,
     pub deployed_compose: Option<DeployedCompose>,
     /// What `changed_between` returns.
     pub changed_since: Vec<String>,
@@ -165,6 +166,9 @@ impl GitRepository for World {
         })
     }
     async fn head(&self) -> Result<Commit> {
+        if self.with(|s| s.head_fails) {
+            return Err(Error::External("no commit yet".into()));
+        }
         Ok(Commit {
             hash: self.with(|s| {
                 if s.head.is_empty() {

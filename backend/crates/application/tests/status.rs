@@ -145,3 +145,20 @@ async fn the_hashes_are_asked_once_per_commit() {
         2
     );
 }
+
+#[tokio::test]
+async fn before_the_first_clone_there_is_nothing_to_report_and_no_error() {
+    let world = World::default();
+    world.with(|s| s.head_fails = true);
+    assert!(world.statuses().all().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_readable_commit_every_service_is_unknown() {
+    let world = in_sync();
+    world.add_service("db", "services: {}");
+    world.with(|s| s.head_fails = true);
+    let all = world.statuses().all().await.unwrap();
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().all(|s| s.state == SyncState::Unknown));
+}
