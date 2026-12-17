@@ -56,7 +56,7 @@ Needed before the sync status can be trusted.
 
 - [x] Sync policy per service: automatic or manual (`gitcompose.sync` label)
 - [x] Self-heal: redeploy when drift is found (opt in, `gitcompose.self_heal`)
-- Prune: `docker compose down` for deleted directories (opt in, never volumes)
+- [x] Prune: `docker compose down` for deleted directories (opt in, never volumes)
 - Rollback to an earlier commit, pausing automatic sync
 - Deploy order and hooks
 - Flag newer image digests and changed vault secrets

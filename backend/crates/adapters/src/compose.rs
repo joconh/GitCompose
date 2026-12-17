@@ -145,6 +145,28 @@ impl ComposeRunner for ComposeCli {
         })
     }
 
+    async fn down(&self, project: &str) -> Result<ComposeRun> {
+        // No `-v`: volumes are never removed.
+        let output = Command::new(&self.docker)
+            .args(["compose", "-p", project, "down", "--remove-orphans"])
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(external)?;
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let failure = (!output.status.success())
+            .then(|| format!("docker compose down failed ({})", output.status));
+        Ok(ComposeRun {
+            output: printed,
+            failure,
+        })
+    }
+
     async fn config_hashes(
         &self,
         service: &ServiceDefinition,

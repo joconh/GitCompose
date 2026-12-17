@@ -20,3 +20,21 @@ async fn remembers_stops_across_a_restart_until_cleared() {
     store.clear("never-stopped").await.unwrap();
     assert_eq!(store.stopped().await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn lists_the_deployed_services_and_forgets_one() {
+    use git_compose_application::ports::{DeployedCompose, DeployedComposes};
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open(&dir.path().join("state.db"), 50).unwrap();
+    let compose = |content: &str| DeployedCompose {
+        commit: "abc".into(),
+        content: content.into(),
+    };
+    store.save("web", &compose("w")).await.unwrap();
+    store.save("api", &compose("a")).await.unwrap();
+    assert_eq!(store.names().await.unwrap(), ["api", "web"]);
+    store.forget("api").await.unwrap();
+    store.forget("never-deployed").await.unwrap();
+    assert_eq!(store.names().await.unwrap(), ["web"]);
+    assert_eq!(store.last("api").await.unwrap(), None);
+}

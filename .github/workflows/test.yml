@@ -44,7 +44,7 @@ jobs:
       - run: >
           cargo test -p git-compose-adapters
           --test docker_live --test migration_live --test secrets_live
-          --test recreate_live --test drift_live
+          --test recreate_live --test drift_live --test prune_live
           -- --ignored --test-threads=1
 
   frontend:

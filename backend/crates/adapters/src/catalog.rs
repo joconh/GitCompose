@@ -148,9 +148,8 @@ impl ServiceCatalog for FileCatalog {
             .map(str::to_string))
     }
 
-    async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
-        let content = self.read_compose(service).await?;
-        let document: serde_norway::Value = serde_norway::from_str(&content)
+    async fn options_in(&self, content: &str) -> Result<ServiceOptions> {
+        let document: serde_norway::Value = serde_norway::from_str(content)
             .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
         Ok(ServiceOptions::from_labels(&labels_of(&document)))
     }

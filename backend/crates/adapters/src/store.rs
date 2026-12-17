@@ -313,6 +313,30 @@ impl DeployedComposes for SqliteStore {
         })
         .await
     }
+
+    async fn names(&self) -> Result<Vec<String>> {
+        self.with(|connection| {
+            let mut statement =
+                connection.prepare("SELECT service FROM deployed_composes ORDER BY service")?;
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()
+        })
+        .await
+    }
+
+    async fn forget(&self, service: &str) -> Result<()> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "DELETE FROM deployed_composes WHERE service = ?1",
+                    params![service],
+                )
+                .map(drop)
+        })
+        .await
+    }
 }
 
 #[async_trait]

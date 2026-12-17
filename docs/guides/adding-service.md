@@ -59,8 +59,26 @@ already pulled is not retried.
 
 ## Removing a service
 
-Deleting the directory does **not** stop its containers. Remove them on the
-server, for example with `docker compose -p my-app down`.
+Deleting the directory does **not** stop its containers by default. The agent
+tells you once that they still run (Telegram, if set up). To have it take them
+down, opt in on any service of the compose file, before you delete the
+directory:
+
+```yaml
+services:
+  app:
+    labels:
+      gitcompose.prune: "true"
+```
+
+Then, at the next sync after the delete, the agent runs
+`docker compose -p my-app down --remove-orphans`. **Volumes are never removed**,
+so the data stays on the server; remove it yourself when you are sure. If the
+`down` fails, you are told and it is tried again at the next sync.
+
+The agent reads the label from the compose file of the last successful deploy,
+so a service that was never deployed is never pruned. Renaming a directory
+counts as deleting the old one.
 
 ## Hold a service back: manual sync
 
