@@ -146,12 +146,26 @@ async fn poll(synchronizer: Arc<Synchronizer>, interval: Duration) {
     }
 }
 
+/// A retry that stays due, for example when the database fails, must not turn
+/// the wait into a busy loop.
+const SHORTEST_STEP: Duration = Duration::from_secs(1);
+
+/// How often the queue is looked at when no retry is known. A deploy that fails
+/// outside the loop, from a manual deploy, Force Sync or a webhook, queues one
+/// that the loop would otherwise not see until the next poll.
+const IDLE_STEP: Duration = Duration::from_secs(5);
+
+/// How long to sleep next, given the time to the next retry (if one is known)
+/// and what is left of the poll interval.
+fn next_step(until_retry: Option<Duration>, left: Duration) -> Duration {
+    until_retry
+        .unwrap_or(IDLE_STEP)
+        .clamp(SHORTEST_STEP, left.max(SHORTEST_STEP))
+}
+
 /// Sleeps for `interval`, waking early to run the retries as they fall due.
 /// Those left over from before a restart run right after the first sync.
 async fn wait(synchronizer: &Synchronizer, interval: Duration) {
-    // A retry that stays due, for example when the database fails, must not
-    // turn this into a busy loop.
-    const SHORTEST: Duration = Duration::from_secs(1);
     let mut left = interval;
     while !left.is_zero() {
         if let Err(error) = synchronizer.retry_due().await {
@@ -164,7 +178,7 @@ async fn wait(synchronizer: &Synchronizer, interval: Duration) {
                 tracing::error!(%error, "could not read the retry queue");
                 None
             });
-        let step = next.unwrap_or(left).clamp(SHORTEST, left.max(SHORTEST));
+        let step = next_step(next, left);
         tokio::time::sleep(step).await;
         left = left.saturating_sub(step);
     }
@@ -235,4 +249,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn with_no_retry_known_it_looks_again_soon_not_after_the_whole_interval() {
+        // A retry queued meanwhile, by a deploy from outside the loop, is seen.
+        assert_eq!(next_step(None, secs(300)), IDLE_STEP);
+        assert!(next_step(None, secs(300)) < secs(10));
+    }
+
+    #[test]
+    fn a_known_retry_is_waited_for_exactly() {
+        assert_eq!(next_step(Some(secs(3)), secs(300)), secs(3));
+        assert_eq!(next_step(Some(secs(60)), secs(300)), secs(60));
+    }
+
+    #[test]
+    fn a_retry_that_is_due_or_stays_due_never_spins() {
+        assert_eq!(next_step(Some(Duration::ZERO), secs(300)), SHORTEST_STEP);
+        assert_eq!(
+            next_step(Some(Duration::from_millis(10)), secs(300)),
+            SHORTEST_STEP
+        );
+    }
+
+    #[test]
+    fn it_never_sleeps_past_the_poll_interval() {
+        assert_eq!(next_step(Some(secs(900)), secs(40)), secs(40));
+        assert_eq!(next_step(None, secs(2)), secs(2));
+        assert_eq!(next_step(None, Duration::ZERO), SHORTEST_STEP);
+    }
 }
