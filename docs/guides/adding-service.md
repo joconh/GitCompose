@@ -188,3 +188,22 @@ services:
 - The `pre_deploy` of a service runs before its image is pulled by `up`, so it
   uses the image already on the server on the first deploy of a new version.
   Pull it in the hook's own service if it must be the new one.
+
+## What the dashboard flags
+
+Two badges on a service say something is worth a look. Neither deploys anything.
+
+- **Secret changed.** The service is out of sync, but its compose file in Git is
+  the one last deployed and none of its files changed. What is left is a value
+  that comes from outside, most likely a secret you changed in the vault.
+  Press **Redeploy** to apply it, or turn on `gitcompose.self_heal` to have it
+  applied by itself.
+- **Update available.** The registry now gives the image tag (for example
+  `nginx:1.27` or `postgres:17`) another digest than the copy on the server.
+  Redeploy does not pull a tag it already has; run `docker compose pull` on the
+  server, or use `gitcompose.pre_deploy` on a service that pulls it.
+
+The agent asks each registry at most once every 6 hours per image (once every
+15 minutes after a failure), through the Docker daemon, so a private registry
+works if the daemon is logged in to it. Images pinned by digest (`image@sha256:…`)
+or named with a variable are not checked.

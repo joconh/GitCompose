@@ -18,6 +18,7 @@ export const useStatusStore = defineStore('status', () => {
   const services = ref<Service[]>([])
   const syncing = ref(false)
   const syncStates = ref<Record<string, ServiceSync>>({})
+  const imageUpdates = ref<Record<string, string[]>>({})
 
   async function fetchStatus() {
     try {
@@ -36,6 +37,13 @@ export const useStatusStore = defineStore('status', () => {
   async function fetchSyncStates() {
     try {
       syncStates.value = await gateway.listSyncStates()
+    } catch (error) {
+      console.error(error)
+    }
+  }
+  async function fetchImageUpdates() {
+    try {
+      imageUpdates.value = await gateway.listImageUpdates()
     } catch (error) {
       console.error(error)
     }
@@ -88,6 +96,7 @@ export const useStatusStore = defineStore('status', () => {
 
   return {
     system, services, syncing, syncStates, fetchStatus, fetchServices, fetchSyncStates, triggerSync, deploy,
+    imageUpdates, fetchImageUpdates,
     rollback, resume,
   }
 })

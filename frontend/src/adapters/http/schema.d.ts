@@ -40,6 +40,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/images/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["image_updates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/services": {
         parameters: {
             query?: never;
@@ -402,6 +418,11 @@ export interface components {
         HealthDto: {
             status: string;
         };
+        ImageUpdateDto: {
+            /** @description Image references with a newer digest in the registry. */
+            images: string[];
+            service: string;
+        };
         PruneDto: {
             /** Format: int64 */
             build_cache_bytes: number;
@@ -444,6 +465,11 @@ export interface components {
             paused_at?: string | null;
             /** @description `automatic` or `manual`. */
             policy: string;
+            /**
+             * @description The configuration differs although nothing in Git changed, most likely
+             *     because a secret changed in the vault.
+             */
+            secrets_changed: boolean;
             /** @description `synced`, `out_of_sync`, `failed`, `progressing` or `unknown`. */
             state: string;
         };
@@ -521,6 +547,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthDto"];
+                };
+            };
+        };
+    };
+    image_updates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageUpdateDto"][];
                 };
             };
         };

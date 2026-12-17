@@ -13,6 +13,8 @@ export interface ServiceGateway {
   listServices(): Promise<Service[]>
   /** By service name. Slower than the list, so it is fetched on its own. */
   listSyncStates(): Promise<Record<string, ServiceSync>>
+  /** Image references with a newer digest in the registry, by service name. */
+  listImageUpdates(): Promise<Record<string, string[]>>
   sync(): Promise<void>
   deploy(name: string): Promise<void>
   /** Deploys the files of an earlier successful deploy and holds the service there. */

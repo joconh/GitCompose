@@ -26,8 +26,8 @@ describe('API v1 adapter', () => {
   it('maps the sync states by service and shows a state it does not know as unknown', async () => {
     const http = client([{ name: 'web', state: 'out_of_sync', policy: 'manual', paused_at: null }, { name: 'db', state: 'brand_new', policy: 'later', paused_at: null }])
     await expect(api(http).services.listSyncStates()).resolves.toEqual({
-      web: { state: 'out_of_sync', policy: 'manual', pausedAt: null },
-      db: { state: 'unknown', policy: 'manual', pausedAt: null },
+      web: { state: 'out_of_sync', policy: 'manual', pausedAt: null, secretsChanged: false },
+      db: { state: 'unknown', policy: 'manual', pausedAt: null, secretsChanged: false },
     })
     expect(http.get).toHaveBeenCalledWith('/api/v1/sync/services')
   })
@@ -41,11 +41,22 @@ describe('API v1 adapter', () => {
   })
 
   it('maps the commit a service is paused at', async () => {
-    const http = client([{ name: 'web', state: 'synced', policy: 'automatic', paused_at: 'c1' },
+    const http = client([{ name: 'web', state: 'synced', policy: 'automatic', paused_at: 'c1', secrets_changed: true },
       { name: 'db', state: 'synced', policy: 'automatic', paused_at: null }])
     const states = await api(http).services.listSyncStates()
     expect(states.web!.pausedAt).toBe('c1')
     expect(states.db!.pausedAt).toBeNull()
+  })
+
+  it('maps the flag for a changed secret', async () => {
+    const http = client([{ name: 'web', state: 'out_of_sync', policy: 'automatic', paused_at: null, secrets_changed: true }])
+    expect((await api(http).services.listSyncStates()).web!.secretsChanged).toBe(true)
+  })
+
+  it('maps the services that have a newer image', async () => {
+    const http = client([{ service: 'web', images: ['nginx:1', 'redis:7'] }])
+    await expect(api(http).services.listImageUpdates()).resolves.toEqual({ web: ['nginx:1', 'redis:7'] })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/images/updates')
   })
 
   it('maps the deploys of a service', async () => {

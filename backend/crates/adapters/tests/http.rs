@@ -30,6 +30,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
         Arc::new(world.deploy_log()),
         Arc::new(world.backups()),
         Arc::new(world.rollbacks()),
+        Arc::new(world.image_updates()),
         Arc::new(world.operator()),
         world.arc(),
         world.arc(),
@@ -215,7 +216,7 @@ async fn serves_status_services_and_inspection() {
     // This service's secret is not in the vault, so its hashes cannot be worked out.
     assert_eq!(
         sync,
-        json!([{ "name": "web", "state": "unknown", "policy": "automatic", "paused_at": null }])
+        json!([{ "name": "web", "state": "unknown", "policy": "automatic", "paused_at": null, "secrets_changed": false }])
     );
     let (_, deploys) = get(&app, &cookie, "/api/v1/services/web/deploys").await;
     assert_eq!(deploys, json!([]));
@@ -459,6 +460,7 @@ mod webhook {
                 Arc::new(world.deploy_log()),
                 Arc::new(world.backups()),
                 Arc::new(world.rollbacks()),
+                Arc::new(world.image_updates()),
                 Arc::new(world.operator()),
                 world.arc(),
                 world.arc(),
@@ -658,4 +660,23 @@ async fn rolls_a_service_back_and_resumes_it() {
     assert_eq!(sync[0]["paused_at"], serde_json::Value::Null);
     let (status, _) = post(&app, &cookie, "/api/v1/services/nope/resume").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn lists_the_services_with_a_newer_image() {
+    let world = World::default();
+    world.add_service("web", "services: {}");
+    world.with(|s| {
+        s.service_images
+            .insert("web".into(), vec!["nginx:1".into()]);
+        s.local_digests
+            .insert("nginx:1".into(), vec!["sha256:d1".into()]);
+        s.remote_digests
+            .insert("nginx:1".into(), "sha256:d2".into());
+    });
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let (status, body) = get(&app, &cookie, "/api/v1/images/updates").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!([{ "service": "web", "images": ["nginx:1"] }]));
 }

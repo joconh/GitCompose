@@ -31,6 +31,8 @@ const isDeploying = ref(false)
 const service = computed(() => store.services.find((s) => s.name === serviceName))
 const sync = computed(() => store.syncStates[serviceName]?.state)
 const pausedAt = computed(() => store.syncStates[serviceName]?.pausedAt ?? null)
+const secretsChanged = computed(() => store.syncStates[serviceName]?.secretsChanged ?? false)
+const newImages = computed(() => store.imageUpdates[serviceName] ?? [])
 const isManual = computed(() => store.syncStates[serviceName]?.policy === 'manual')
 const tabs = computed(() => detailTabs(containers.value))
 
@@ -92,6 +94,22 @@ usePolling(() => {
           class="px-2 py-0.5 border border-yellow-700 text-yellow-300 rounded text-xs flex-shrink-0 whitespace-nowrap"
         >
           Paused at {{ shortCommit(pausedAt) }}
+        </span>
+        <span
+          v-if="secretsChanged"
+          data-testid="secrets-changed"
+          title="Nothing changed in Git, but the configuration differs: a secret in the vault, most likely"
+          class="px-2 py-0.5 border border-yellow-700 text-yellow-300 rounded text-xs flex-shrink-0 whitespace-nowrap"
+        >
+          Secret changed
+        </span>
+        <span
+          v-if="newImages.length"
+          data-testid="image-update"
+          :title="`Newer in the registry: ${newImages.join(', ')}`"
+          class="px-2 py-0.5 border border-blue-700 text-blue-300 rounded text-xs flex-shrink-0 whitespace-nowrap"
+        >
+          Update available
         </span>
         <span
           v-if="isManual"

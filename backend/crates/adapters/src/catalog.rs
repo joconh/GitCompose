@@ -153,6 +153,20 @@ impl ServiceCatalog for FileCatalog {
             .map(str::to_string))
     }
 
+    async fn images(&self, service: &ServiceDefinition) -> Result<Vec<String>> {
+        let content = self.read_compose(service).await?;
+        let document: serde_norway::Value = serde_norway::from_str(&content)
+            .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
+        Ok(document
+            .get("services")
+            .and_then(|s| s.as_mapping())
+            .into_iter()
+            .flat_map(|services| services.values())
+            .filter_map(|service| service.get("image")?.as_str())
+            .map(str::to_string)
+            .collect())
+    }
+
     async fn options_in(&self, content: &str) -> Result<ServiceOptions> {
         let document: serde_norway::Value = serde_norway::from_str(content)
             .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;

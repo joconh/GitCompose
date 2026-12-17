@@ -1,6 +1,7 @@
 //! Every Docker port, implemented on the Engine API.
 
 mod directories;
+mod images;
 mod mapping;
 mod system;
 mod workbench;

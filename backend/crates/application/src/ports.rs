@@ -70,6 +70,8 @@ pub trait ServiceCatalog: Send + Sync {
     async fn read_compose(&self, service: &ServiceDefinition) -> Result<String>;
     /// The `image` of one entry under `services:` in the compose file.
     async fn image_of(&self, service: &ServiceDefinition, key: &str) -> Result<Option<String>>;
+    /// The `image` of every entry under `services:`, in file order.
+    async fn images(&self, service: &ServiceDefinition) -> Result<Vec<String>>;
     /// What the labels of the compose file ask of the agent.
     async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
         self.options_in(&self.read_compose(service).await?).await
@@ -123,6 +125,16 @@ pub trait UserStops: Send + Sync {
     async fn mark(&self, container_id: &str) -> Result<()>;
     async fn clear(&self, container_id: &str) -> Result<()>;
     async fn stopped(&self) -> Result<std::collections::HashSet<String>>;
+}
+
+/// What the registry and the local Docker know about an image reference.
+#[async_trait]
+pub trait ImageRegistry: Send + Sync {
+    /// The digests the local copy of the image is known by. Empty if it was
+    /// never pulled.
+    async fn local_digests(&self, reference: &str) -> Result<Vec<String>>;
+    /// The digest the registry gives the reference now.
+    async fn remote_digest(&self, reference: &str) -> Result<String>;
 }
 
 #[async_trait]
