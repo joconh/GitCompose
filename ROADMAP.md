@@ -46,7 +46,9 @@ Needed before the sync status can be trusted.
 - [x] Sync status per service: `Synced`, `OutOfSync`, `Failed`, `Progressing`
 - [x] Drift detection, comparing `docker compose config --hash` with the containers'
   `com.docker.compose.config-hash` label (a short spike comes first)
-- Diff of what runs against what Git wants, secrets masked
+- [x] Diff of what runs against what Git wants, secrets masked (the compose file
+  against the last deployed one, placeholders unresolved; comparing with the
+  running containers is not done)
 - [x] History tab
 - Signed (HMAC) push webhook; polling stays as the fallback
 

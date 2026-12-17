@@ -13,7 +13,7 @@ mod sync;
 
 pub use backups::{Backup, Backups};
 pub use deploy::{DeployDeps, Deployer};
-pub use history::DeployLog;
+pub use history::{ComposeDiff, DeployLog};
 pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
 pub use status::{ServiceSync, SyncStatuses};

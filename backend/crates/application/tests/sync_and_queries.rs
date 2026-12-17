@@ -267,3 +267,54 @@ async fn lists_a_services_deploys_newest_first() {
         Err(Error::NotFound(_))
     ));
 }
+
+#[tokio::test]
+async fn the_diff_compares_git_with_the_last_deployed_file() {
+    let world = World::default();
+    world.add_service("web", "image: nginx:1\nenv: <bw:db:password>\n");
+    world.with(|s| s.vault.insert("db".into(), secret("hunter2")));
+    let log = world.deploy_log();
+
+    let never = log.diff("web").await.unwrap();
+    assert_eq!(never.deployed_commit, None);
+    assert!(!never.has_changes);
+
+    world.deployer().deploy("web").await.unwrap();
+    let same = log.diff("web").await.unwrap();
+    assert_eq!(same.deployed_commit.as_deref(), Some("abc123"));
+    assert!(!same.has_changes);
+
+    world.with(|s| {
+        s.compose.insert(
+            "web".into(),
+            "image: nginx:2\nenv: <bw:db:password>\n".into(),
+        )
+    });
+    let changed = log.diff("web").await.unwrap();
+    assert!(changed.has_changes);
+    // The placeholder stays as written: no secret value is ever read here.
+    assert!(
+        changed
+            .lines
+            .iter()
+            .any(|l| l.text == "env: <bw:db:password>")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_deploy_does_not_replace_the_file_the_diff_is_against() {
+    let world = World::default();
+    world.add_service("web", "image: nginx:1\n");
+    world.deployer().deploy("web").await.unwrap();
+    world.with(|s| {
+        s.compose.insert("web".into(), "image: nginx:2\n".into());
+        s.failing.push("up web".into());
+    });
+    let _ = world.deployer().deploy("web").await;
+    let diff = world.deploy_log().diff("web").await.unwrap();
+    assert!(diff.has_changes, "the failed deploy never applied nginx:2");
+    assert!(matches!(
+        world.deploy_log().diff("nope").await,
+        Err(Error::NotFound(_))
+    ));
+}

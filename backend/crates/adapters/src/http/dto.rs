@@ -3,7 +3,7 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::ports::StatsSample;
 use git_compose_application::{
-    Backup, ContainerView, SecretAudit, ServiceSync, ServiceView, SyncStatus,
+    Backup, ComposeDiff, ContainerView, SecretAudit, ServiceSync, ServiceView, SyncStatus,
 };
 use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
@@ -266,6 +266,38 @@ impl From<DeployRecord> for DeployDto {
             finished_at: timestamp(record.finished_at),
             outcome: record.outcome.as_str().into(),
             output: record.output,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct DiffLineDto {
+    /// `same`, `added` or `removed`.
+    change: String,
+    text: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct DiffDto {
+    /// The commit last deployed; absent if the service was never deployed.
+    deployed_commit: Option<String>,
+    has_changes: bool,
+    lines: Vec<DiffLineDto>,
+}
+
+impl From<ComposeDiff> for DiffDto {
+    fn from(diff: ComposeDiff) -> Self {
+        Self {
+            deployed_commit: diff.deployed_commit,
+            has_changes: diff.has_changes,
+            lines: diff
+                .lines
+                .into_iter()
+                .map(|l| DiffLineDto {
+                    change: l.change.as_str().into(),
+                    text: l.text,
+                })
+                .collect(),
         }
     }
 }

@@ -37,6 +37,17 @@ describe('API v1 adapter', () => {
     expect(http.get).toHaveBeenCalledWith('/api/v1/services/a%20b/deploys')
   })
 
+  it('maps the diff and shows an unknown change as unchanged', async () => {
+    const http = client({ deployed_commit: 'abc', has_changes: true,
+      lines: [{ change: 'added', text: 'a' }, { change: 'moved', text: 'b' }] })
+    await expect(api(http).inspector.getDiff('web')).resolves.toEqual({
+      deployedCommit: 'abc', hasChanges: true,
+      lines: [{ change: 'added', text: 'a' }, { change: 'same', text: 'b' }] })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/services/web/diff')
+    await expect(api(client({ has_changes: false, lines: [] })).inspector.getDiff('web'))
+      .resolves.toMatchObject({ deployedCommit: null })
+  })
+
   it('maps services, containers and secrets', async () => {
     await expect(api(client([{ name: 'web', status: 'running' }])).services.listServices())
       .resolves.toEqual([{ name: 'web', status: 'running', lastUpdated: null }])

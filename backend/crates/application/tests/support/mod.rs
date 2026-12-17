@@ -37,6 +37,7 @@ pub struct State {
     pub disk: Option<DiskSpace>,
     pub hashes: BTreeMap<String, String>,
     pub head: String,
+    pub deployed_compose: Option<DeployedCompose>,
     /// What `changed_between` returns.
     pub changed_since: Vec<String>,
     pub restore_output: ExecOutput,
@@ -416,6 +417,17 @@ impl DeployHistory for World {
 }
 
 #[async_trait]
+impl DeployedComposes for World {
+    async fn save(&self, _: &str, deployed: &DeployedCompose) -> Result<()> {
+        self.with(|s| s.deployed_compose = Some(deployed.clone()));
+        Ok(())
+    }
+    async fn last(&self, _: &str) -> Result<Option<DeployedCompose>> {
+        Ok(self.with(|s| s.deployed_compose.clone()))
+    }
+}
+
+#[async_trait]
 impl RetryQueue for World {
     async fn get(&self, service: &str) -> Result<Option<PendingRetry>> {
         Ok(self.with(|s| s.retries.iter().find(|r| r.service == service).cloned()))
@@ -477,6 +489,7 @@ impl World {
             migrator,
             git: self.arc(),
             history: self.arc(),
+            deployed: self.arc(),
             retries: self.arc(),
             clock: self.arc(),
         }))
@@ -519,7 +532,7 @@ impl World {
     }
 
     pub fn deploy_log(&self) -> DeployLog {
-        DeployLog::new(self.arc(), self.arc())
+        DeployLog::new(self.arc(), self.arc(), self.arc())
     }
 
     pub fn backups(&self) -> Backups {

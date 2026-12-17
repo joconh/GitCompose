@@ -76,6 +76,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         migrator,
         git: git.clone(),
         history: store.clone(),
+        deployed: store.clone(),
         retries: store.clone(),
         clock: clock.clone(),
     }));
@@ -105,7 +106,11 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             deployer.clone(),
             clock,
         )),
-        Arc::new(DeployLog::new(catalog.clone(), store.clone())),
+        Arc::new(DeployLog::new(
+            catalog.clone(),
+            store.clone(),
+            store.clone(),
+        )),
         Arc::new(Backups::new(catalog, docker.clone(), docker.clone())),
         docker.clone(),
         docker.clone(),

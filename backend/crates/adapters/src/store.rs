@@ -8,7 +8,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::{DeployHistory, PendingRetry, RetryQueue};
+use git_compose_application::ports::{
+    DeployHistory, DeployedCompose, DeployedComposes, PendingRetry, RetryQueue,
+};
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use rusqlite::types::Type;
 use rusqlite::{Connection, params};
@@ -41,6 +43,13 @@ const MIGRATIONS: &[&str] = &[
 ",
     "
     ALTER TABLE retries ADD COLUMN recreate INTEGER NOT NULL DEFAULT 0;
+",
+    "
+    CREATE TABLE deployed_composes (
+        service     TEXT PRIMARY KEY,
+        commit_hash TEXT NOT NULL,
+        content     TEXT NOT NULL
+    );
 ",
 ];
 
@@ -261,6 +270,41 @@ impl RetryQueue for SqliteStore {
             let due: Option<String> =
                 connection.query_row("SELECT MIN(due) FROM retries", [], |row| row.get(0))?;
             due.as_deref().map(time).transpose()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl DeployedComposes for SqliteStore {
+    async fn save(&self, service: &str, deployed: &DeployedCompose) -> Result<()> {
+        let service = service.to_string();
+        let deployed = deployed.clone();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO deployed_composes (service, commit_hash, content)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT (service) DO UPDATE SET commit_hash = ?2, content = ?3",
+                    params![service, deployed.commit, deployed.content],
+                )
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn last(&self, service: &str) -> Result<Option<DeployedCompose>> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            let mut statement = connection
+                .prepare("SELECT commit_hash, content FROM deployed_composes WHERE service = ?1")?;
+            let mut rows = statement.query_map(params![service], |row| {
+                Ok(DeployedCompose {
+                    commit: row.get(0)?,
+                    content: row.get(1)?,
+                })
+            })?;
+            rows.next().transpose()
         })
         .await
     }

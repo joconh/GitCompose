@@ -100,6 +100,7 @@ async fn everything_but_login_needs_a_session() {
         (Method::GET, "/api/v1/services"),
         (Method::GET, "/api/v1/sync/services"),
         (Method::GET, "/api/v1/services/web/deploys"),
+        (Method::GET, "/api/v1/services/web/diff"),
         (Method::POST, "/api/v1/sync"),
         (Method::POST, "/api/v1/system/prune"),
         (Method::POST, "/api/v1/services/web/deployments"),
@@ -214,6 +215,11 @@ async fn serves_status_services_and_inspection() {
     assert_eq!(sync, json!([{ "name": "web", "state": "unknown" }]));
     let (_, deploys) = get(&app, &cookie, "/api/v1/services/web/deploys").await;
     assert_eq!(deploys, json!([]));
+    let (_, diff) = get(&app, &cookie, "/api/v1/services/web/diff").await;
+    assert_eq!(
+        diff,
+        json!({ "deployed_commit": null, "has_changes": false, "lines": [] })
+    );
     let (_, containers) = get(&app, &cookie, "/api/v1/services/web/containers").await;
     assert_eq!(containers[0]["name"], "web-1");
     assert_eq!(containers[0]["migration_enabled"], false);
