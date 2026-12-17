@@ -39,6 +39,7 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>POST</code>, <code>GET</code>, <code>DELETE /session</code></td><td>Log in, check, log out</td></tr>
 <tr><td><code>GET /status</code></td><td>Agent version, last sync and commit</td></tr>
 <tr><td><code>POST /sync</code></td><td>Sync now</td></tr>
+<tr><td><code>POST /webhook</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>Push webhook from the Git host. Needs no session, only a signed body, and exists only when <code>WEBHOOK_SECRET</code> is set. Answers <code>202</code> at once, <code>401</code> for a bad signature</td></tr>
 <tr><td><code>GET /services</code></td><td>Services and their container state</td></tr>
 <tr><td><code>GET /sync/services</code></td><td>Sync state of each service: <code>synced</code>, <code>out_of_sync</code>, <code>failed</code>, <code>progressing</code> or <code>unknown</code></td></tr>
 <tr><td><code>POST /services/{name}/deployments</code></td><td>Deploy</td></tr>

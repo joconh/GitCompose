@@ -5,10 +5,12 @@ mod dto;
 mod error;
 mod handlers;
 mod streams;
+mod webhook;
 
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, post};
 use git_compose_application::ports::{ContainerControl, ContainerStreams, SystemMaintenance};
@@ -18,6 +20,7 @@ use git_compose_application::{
 use utoipa::OpenApi;
 
 pub use auth::AuthConfig;
+pub use webhook::{MIN_SECRET, sign};
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -31,6 +34,7 @@ pub struct ApiState {
     streams: Arc<dyn ContainerStreams>,
     system: Arc<dyn SystemMaintenance>,
     sessions: Arc<auth::Sessions>,
+    webhook: Option<Arc<webhook::Webhook>>,
 }
 
 impl ApiState {
@@ -58,7 +62,14 @@ impl ApiState {
             streams,
             system,
             sessions: Arc::new(auth::Sessions::new(auth)),
+            webhook: None,
         }
+    }
+
+    /// Accepts signed push webhooks at `POST /api/v1/webhook`.
+    pub fn with_webhook(mut self, secret: &str) -> Self {
+        self.webhook = Some(Arc::new(webhook::Webhook::new(secret)));
+        self
     }
 }
 
@@ -93,9 +104,16 @@ pub fn router(state: ApiState) -> Router {
             auth::require_session,
         ));
 
-    let api = Router::new()
+    let mut api = Router::new()
         .route("/v1/session", post(auth::login))
-        .route("/v1/health", get(handlers::health))
+        .route("/v1/health", get(handlers::health));
+    if state.webhook.is_some() {
+        api = api.route(
+            "/v1/webhook",
+            post(webhook::receive).layer(DefaultBodyLimit::max(webhook::MAX_BODY)),
+        );
+    }
+    let api = api
         .nest("/v1", protected)
         .fallback(error::unknown_route)
         .layer(middleware::from_fn(auth::same_origin))
@@ -112,6 +130,7 @@ pub fn router(state: ApiState) -> Router {
         auth::check,
         auth::logout,
         handlers::health,
+        webhook::receive,
         handlers::status,
         handlers::sync,
         handlers::services,

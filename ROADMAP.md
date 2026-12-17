@@ -49,7 +49,8 @@ Needed before the sync status can be trusted.
   against the last deployed one, placeholders unresolved; comparing with the
   running containers is not done)
 - [x] History tab
-- Signed (HMAC) push webhook; polling stays as the fallback
+- [x] Signed (HMAC) push webhook; polling stays as the fallback (GitHub and
+  Gitea; GitLab sends a token, not a signature, and is not supported)
 
 ## 1.4: control
 

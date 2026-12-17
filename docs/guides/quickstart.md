@@ -45,6 +45,7 @@ TELEGRAM_CHAT_ID=
 | `BW_CA_FILE` | none | CA certificate for a self-signed vault (path in the container) |
 | `BW_INSECURE_TLS` | `false` | Skips TLS verification of the vault |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | none | Notifications; both are needed |
+| `WEBHOOK_SECRET` | none | Turns on the [push webhook](#push-webhook); at least 16 characters |
 | `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
 | `PORT` | `8000` | Listening port |
 | `STATIC_DIR` | `static` | Dashboard files |
@@ -101,6 +102,32 @@ started, or push a change.
 ## Next
 
 [Add a service](./adding-service.md) or set up a [reverse proxy](./reverse-proxy.md).
+
+## Push webhook
+
+Polling is the fallback; with a webhook the agent syncs as soon as you push.
+Set `WEBHOOK_SECRET` (at least 16 characters, for example `openssl rand -hex 32`)
+and restart. Without it the endpoint does not exist.
+
+In GitHub, open the repository's **Settings, Webhooks, Add webhook**:
+
+- **Payload URL**: `https://your.host/api/v1/webhook`
+- **Content type**: `application/json`
+- **Secret**: the value of `WEBHOOK_SECRET`
+- **Events**: just the push event
+
+Gitea is set up the same way. GitLab is not supported: it sends a plain token
+instead of a signature.
+
+- The body must be signed with the secret (`X-Hub-Signature-256`, or Gitea's
+  `X-Gitea-Signature`); anything else gets `401` and starts nothing.
+- There is no session: the signature is the only credential, so the agent must
+  be reachable from the Git host, through your [reverse proxy](./reverse-proxy.md).
+- A push starts a sync and the answer comes at once (`202`). Several pushes in
+  a row share one waiting sync. A ping, and events other than a push, are
+  answered with `200` and do nothing.
+- A push to another branch also starts a sync, which finds nothing new.
+- Polling keeps running, so a missed webhook costs at most one `POLL_INTERVAL`.
 
 ## Changed config files
 
