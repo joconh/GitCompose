@@ -123,3 +123,114 @@ fn reports_names_shared_by_several_directories() {
     );
     assert!(duplicate_names(&[("web", "web"), ("db", "db")]).is_empty());
 }
+
+mod sync {
+    use std::collections::BTreeMap;
+
+    use git_compose_domain::service::{Observed, SyncEvidence, SyncState, sync_state};
+
+    fn wanted() -> BTreeMap<String, String> {
+        [("web", "h1"), ("db", "h2")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into()
+    }
+
+    fn running<'a>(service: &'a str, hash: &'a str) -> Observed<'a> {
+        Observed {
+            service,
+            state: "running",
+            hash: Some(hash),
+        }
+    }
+
+    fn state(
+        containers: &[Observed],
+        failing: bool,
+        deploying: bool,
+        files_changed: bool,
+    ) -> SyncState {
+        sync_state(&SyncEvidence {
+            failing,
+            deploying,
+            wanted: &wanted(),
+            containers,
+            files_changed,
+        })
+    }
+
+    #[test]
+    fn matching_hashes_are_synced() {
+        let c = [running("web", "h1"), running("db", "h2")];
+        assert_eq!(state(&c, false, false, false), SyncState::Synced);
+    }
+
+    #[test]
+    fn a_different_hash_is_out_of_sync() {
+        let c = [running("web", "old"), running("db", "h2")];
+        assert_eq!(state(&c, false, false, false), SyncState::OutOfSync);
+    }
+
+    #[test]
+    fn a_missing_or_stopped_service_is_out_of_sync() {
+        assert_eq!(
+            state(&[running("web", "h1")], false, false, false),
+            SyncState::OutOfSync
+        );
+        let stopped = Observed {
+            service: "db",
+            state: "exited",
+            hash: Some("h2"),
+        };
+        assert_eq!(
+            state(&[running("web", "h1"), stopped], false, false, false),
+            SyncState::OutOfSync
+        );
+    }
+
+    #[test]
+    fn one_stale_replica_is_enough() {
+        let c = [
+            running("web", "h1"),
+            running("web", "old"),
+            running("db", "h2"),
+        ];
+        assert_eq!(state(&c, false, false, false), SyncState::OutOfSync);
+    }
+
+    #[test]
+    fn a_changed_mounted_file_is_out_of_sync_even_with_equal_hashes() {
+        let c = [running("web", "h1"), running("db", "h2")];
+        assert_eq!(state(&c, false, false, true), SyncState::OutOfSync);
+    }
+
+    #[test]
+    fn failed_outranks_everything_and_progressing_outranks_drift() {
+        let c = [running("web", "old")];
+        assert_eq!(state(&c, true, true, true), SyncState::Failed);
+        assert_eq!(state(&c, false, true, true), SyncState::Progressing);
+        let restarting = [Observed {
+            service: "web",
+            state: "restarting",
+            hash: Some("h1"),
+        }];
+        assert_eq!(
+            state(&restarting, false, false, false),
+            SyncState::Progressing
+        );
+    }
+
+    #[test]
+    fn containers_of_unknown_services_are_ignored() {
+        let c = [
+            running("web", "h1"),
+            running("db", "h2"),
+            running("oneoff", "zzz"),
+        ];
+        assert_eq!(state(&c, false, false, false), SyncState::Synced);
+    }
+
+    #[test]
+    fn names_are_stable() {
+        assert_eq!(SyncState::OutOfSync.as_str(), "out_of_sync");
+    }
+}

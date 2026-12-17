@@ -1,5 +1,6 @@
 //! `docker compose up` through the CLI.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -53,6 +54,60 @@ impl Drop for PrivateFile {
     }
 }
 
+/// The compose file to run against, and the directory to run in.
+struct Prepared {
+    directory: PathBuf,
+    original: PathBuf,
+    /// Removed when dropped, so it must outlive the command.
+    rewritten: Option<PrivateFile>,
+}
+
+impl Prepared {
+    fn new(service: &ServiceDefinition, injection: Option<&Injection>) -> Result<Self> {
+        let original = PathBuf::from(&service.compose_path);
+        let directory = original
+            .parent()
+            .ok_or_else(|| Error::Invalid("Compose file has no directory".into()))?
+            .to_path_buf();
+        let rewritten = injection
+            .map(|i| PrivateFile::create(directory.join(INJECTED_FILE), &i.content))
+            .transpose()
+            .map_err(external)?;
+        Ok(Self {
+            directory,
+            original,
+            rewritten,
+        })
+    }
+
+    fn file(&self) -> &Path {
+        self.rewritten.as_ref().map_or(&self.original, |f| &f.0)
+    }
+}
+
+impl ComposeCli {
+    fn command(
+        &self,
+        prepared: &Prepared,
+        injection: Option<&Injection>,
+        args: &[&str],
+    ) -> Command {
+        let mut command = Command::new(&self.docker);
+        command
+            .args(["compose", "-f"])
+            .arg(prepared.file())
+            .args(args)
+            .current_dir(&prepared.directory)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        // Only this process sees the secrets, and never as part of the file.
+        for (name, value) in injection.iter().flat_map(|i| &i.variables) {
+            command.env(name, value);
+        }
+        command
+    }
+}
+
 #[async_trait]
 impl ComposeRunner for ComposeCli {
     async fn up(
@@ -61,31 +116,16 @@ impl ComposeRunner for ComposeCli {
         injection: Option<Injection>,
         force_recreate: bool,
     ) -> Result<ComposeRun> {
-        let original = Path::new(&service.compose_path);
-        let directory = original
-            .parent()
-            .ok_or_else(|| Error::Invalid("Compose file has no directory".into()))?;
-        let rewritten = injection
-            .as_ref()
-            .map(|i| PrivateFile::create(directory.join(INJECTED_FILE), &i.content))
-            .transpose()
-            .map_err(external)?;
-        let file = rewritten.as_ref().map_or(original, |f| f.0.as_path());
-
-        let mut command = Command::new(&self.docker);
-        command
-            .args(["compose", "-f"])
-            .arg(file)
-            .args(["up", "-d", "--remove-orphans"])
-            .args(force_recreate.then_some("--force-recreate"))
-            .current_dir(directory)
-            .stdin(Stdio::null())
-            .kill_on_drop(true);
-        // Only this process sees the secrets, and never as part of the file.
-        for (name, value) in injection.iter().flat_map(|i| &i.variables) {
-            command.env(name, value);
+        let prepared = Prepared::new(service, injection.as_ref())?;
+        let mut args = vec!["up", "-d", "--remove-orphans"];
+        if force_recreate {
+            args.push("--force-recreate");
         }
-        let output = command.output().await.map_err(external)?;
+        let output = self
+            .command(&prepared, injection.as_ref(), &args)
+            .output()
+            .await
+            .map_err(external)?;
         // Compose reports progress on stderr, so both streams matter.
         let printed = format!(
             "{}{}",
@@ -103,5 +143,32 @@ impl ComposeRunner for ComposeCli {
             output: printed,
             failure,
         })
+    }
+
+    async fn config_hashes(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<BTreeMap<String, String>> {
+        let prepared = Prepared::new(service, injection.as_ref())?;
+        let output = self
+            .command(&prepared, injection.as_ref(), &["config", "--hash", "*"])
+            .output()
+            .await
+            .map_err(external)?;
+        if !output.status.success() {
+            // stderr can echo the configuration, so it stays out of the error.
+            tracing::error!(service = %service.name, "docker compose config failed");
+            return Err(Error::External(format!(
+                "docker compose config failed ({})",
+                output.status
+            )));
+        }
+        // One `<service> <hash>` per line; warnings are on stderr.
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(name, hash)| (name.to_string(), hash.trim().to_string()))
+            .collect())
     }
 }

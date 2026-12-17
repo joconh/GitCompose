@@ -208,3 +208,47 @@ async fn recreates_the_containers_only_when_asked() {
         )
     );
 }
+
+const FAKE_CONFIG: &str = r#"
+OUT="$(dirname "$0")"
+echo "$*" > "$OUT/args"
+printf %s "$GIT_COMPOSE_SECRET_0" > "$OUT/secret_seen"
+echo 'level=warning msg="The \"V\" variable is not set"' >&2
+test ! -e "$OUT/fail" || { echo "services.web.image: secret-value" >&2; exit 1; }
+echo "web aaa111"
+echo "db bbb222"
+"#;
+
+#[tokio::test]
+async fn reads_the_hash_of_every_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let compose = ComposeCli::new(script(dir.path(), FAKE_CONFIG));
+    let web = service(dir.path());
+    let hashes = compose
+        .config_hashes(&web, Some(injection()))
+        .await
+        .unwrap();
+    assert_eq!(hashes["web"], "aaa111");
+    assert_eq!(hashes["db"], "bbb222");
+    assert_eq!(hashes.len(), 2);
+    let args = fs::read_to_string(dir.path().join("args")).unwrap();
+    assert!(args.trim().ends_with("config --hash *"), "{args}");
+    // It sees the same secrets `up` would, and leaves no file behind.
+    assert_eq!(
+        fs::read_to_string(dir.path().join("secret_seen")).unwrap(),
+        "p$$w\"rd\n#x"
+    );
+    assert!(!dir.path().join("web/docker-compose-tmp.yml").exists());
+}
+
+#[tokio::test]
+async fn a_failing_config_is_an_error_that_does_not_echo_the_output() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("fail"), "").unwrap();
+    let compose = ComposeCli::new(script(dir.path(), FAKE_CONFIG));
+    let error = compose
+        .config_hashes(&service(dir.path()), None)
+        .await
+        .unwrap_err();
+    assert!(!error.to_string().contains("secret-value"), "{error}");
+}

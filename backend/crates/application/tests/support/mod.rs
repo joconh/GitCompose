@@ -34,6 +34,7 @@ pub struct State {
     /// Directories in the data directory's parent.
     pub host_names: Vec<String>,
     pub disk: Option<DiskSpace>,
+    pub hashes: BTreeMap<String, String>,
     pub restore_output: ExecOutput,
     pub ready_after: u32,
     pub uploaded: Vec<Option<Injection>>,
@@ -346,6 +347,16 @@ impl ComposeRunner for World {
             output: self.with(|s| s.compose_output.clone()),
             failure,
         })
+    }
+
+    async fn config_hashes(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<BTreeMap<String, String>> {
+        self.with(|s| s.uploaded.push(injection));
+        self.record(format!("hashes {}", service.name))?;
+        Ok(self.with(|s| s.hashes.clone()))
     }
 }
 

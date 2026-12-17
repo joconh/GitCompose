@@ -216,6 +216,15 @@ pub trait ComposeRunner: Send + Sync {
         injection: Option<Injection>,
         force_recreate: bool,
     ) -> Result<ComposeRun>;
+
+    /// The hash Compose would give each of the service's containers, by
+    /// Compose service name. It covers the resolved configuration, secrets
+    /// included, so `injection` must be the one `up` would get.
+    async fn config_hashes(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+    ) -> Result<std::collections::BTreeMap<String, String>>;
 }
 
 #[async_trait]

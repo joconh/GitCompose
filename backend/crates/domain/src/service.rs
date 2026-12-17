@@ -79,3 +79,74 @@ pub fn duplicate_names<'a>(services: &[(&'a str, &'a str)]) -> Vec<(&'a str, Vec
         })
         .collect()
 }
+
+/// Where a service stands against what Git asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncState {
+    Synced,
+    OutOfSync,
+    Failed,
+    Progressing,
+}
+
+impl SyncState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Synced => "synced",
+            Self::OutOfSync => "out_of_sync",
+            Self::Failed => "failed",
+            Self::Progressing => "progressing",
+        }
+    }
+}
+
+/// A container of the service, as Docker reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observed<'a> {
+    /// Compose service name (`com.docker.compose.service`).
+    pub service: &'a str,
+    pub state: &'a str,
+    /// `com.docker.compose.config-hash`.
+    pub hash: Option<&'a str>,
+}
+
+pub struct SyncEvidence<'a> {
+    /// The last deploy failed, or one is waiting to be retried.
+    pub failing: bool,
+    /// A deploy is running now.
+    pub deploying: bool,
+    /// Hash per Compose service that Git asks for.
+    pub wanted: &'a std::collections::BTreeMap<String, String>,
+    pub containers: &'a [Observed<'a>],
+    /// A file of the service changed after the last deploy. The hash cannot see
+    /// the content of a mounted file.
+    pub files_changed: bool,
+}
+
+/// Failed, then Progressing, then OutOfSync outrank Synced. A container that
+/// belongs to no wanted service is ignored: one-off runs leave such containers.
+pub fn sync_state(evidence: &SyncEvidence) -> SyncState {
+    if evidence.failing {
+        return SyncState::Failed;
+    }
+    let moving = |c: &Observed| matches!(c.state, "restarting" | "created");
+    if evidence.deploying || evidence.containers.iter().any(moving) {
+        return SyncState::Progressing;
+    }
+    let drifted = evidence.wanted.iter().any(|(service, hash)| {
+        let mine: Vec<_> = evidence
+            .containers
+            .iter()
+            .filter(|c| c.service == service)
+            .collect();
+        mine.is_empty()
+            || mine
+                .iter()
+                .any(|c| c.state != "running" || c.hash != Some(hash.as_str()))
+    });
+    if drifted || evidence.files_changed {
+        SyncState::OutOfSync
+    } else {
+        SyncState::Synced
+    }
+}
