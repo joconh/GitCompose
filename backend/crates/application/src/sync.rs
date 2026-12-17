@@ -140,7 +140,7 @@ impl Synchronizer {
                 continue;
             };
             // A compose file that cannot be read is left to the deploy to report.
-            let policy = self.catalog.sync_policy(service).await.unwrap_or_default();
+            let policy = self.catalog.options(service).await.unwrap_or_default().sync;
             if policy == SyncPolicy::Manual {
                 tracing::info!(service = name, "changed in Git, held back: sync is manual");
                 continue;

@@ -151,7 +151,7 @@ pub async fn container_action(
         "restart" => ContainerAction::Restart,
         other => return Err(ApiError::not_found(format!("Unknown action: {other}"))),
     };
-    detached(async move { state.control.perform(&id, action).await }).await?;
+    detached(async move { state.operator.act(&id, action).await }).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

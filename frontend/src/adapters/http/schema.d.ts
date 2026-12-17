@@ -341,7 +341,7 @@ export interface components {
             /** @description What Compose printed, with secrets removed. */
             output: string;
             started_at: string;
-            /** @description `sync`, `manual` or `retry`. */
+            /** @description `sync`, `manual`, `retry` or `heal`. */
             trigger: string;
         };
         DiffDto: {

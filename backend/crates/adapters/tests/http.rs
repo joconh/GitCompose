@@ -29,7 +29,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
         Arc::new(world.statuses_for(deployer.clone())),
         Arc::new(world.deploy_log()),
         Arc::new(world.backups()),
-        world.arc(),
+        Arc::new(world.operator()),
         world.arc(),
         world.arc(),
         AuthConfig {
@@ -457,7 +457,7 @@ mod webhook {
                 Arc::new(world.statuses_for(deployer.clone())),
                 Arc::new(world.deploy_log()),
                 Arc::new(world.backups()),
-                world.arc(),
+                Arc::new(world.operator()),
                 world.arc(),
                 world.arc(),
                 AuthConfig {

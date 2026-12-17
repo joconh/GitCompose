@@ -84,3 +84,26 @@ services:
   the whole service manual.
 - A value that is not `automatic` or `manual` counts as `manual`, so a typo
   never deploys something you meant to hold back.
+
+## Repair drift: self-heal
+
+By default a container that someone changed or removed on the server only shows
+as **Out of sync**. To have the agent deploy the service again by itself, opt
+in:
+
+```yaml
+services:
+  app:
+    labels:
+      gitcompose.self_heal: "true"
+```
+
+- It runs after each sync, so within one poll interval.
+- It repairs what no longer matches Git: a changed or removed container, or one
+  that stopped by itself. A change to a secret in the vault counts too, because
+  it changes what Compose would deploy.
+- A container you stop from the dashboard is left alone, until you start it
+  again.
+- A `manual` service is never healed.
+- If the repair fails, the usual retries take over; it is not tried again on
+  every pass. The deploy shows in **History** as `heal`.

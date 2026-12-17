@@ -250,7 +250,7 @@ impl From<StatsSample> for StatsDto {
 #[derive(Serialize, ToSchema)]
 pub struct DeployDto {
     commit: String,
-    /// `sync`, `manual` or `retry`.
+    /// `sync`, `manual`, `retry` or `heal`.
     trigger: String,
     started_at: String,
     finished_at: String,

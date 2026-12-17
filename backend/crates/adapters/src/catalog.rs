@@ -1,6 +1,6 @@
 //! Services are directories of the work tree holding a `docker-compose.yml`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{ServiceCatalog, ServiceDefinition};
 use git_compose_domain::files::is_viewable;
-use git_compose_domain::policy::{LABEL_SYNC, SyncPolicy};
+use git_compose_domain::policy::ServiceOptions;
 
 use crate::{blocking, external};
 
@@ -94,26 +94,34 @@ fn read(path: &str) -> Result<String> {
     fs::read_to_string(path).map_err(external)
 }
 
-/// Labels are a map (`key: value`) or a list (`key=value`) in Compose.
-fn policy_of(document: &serde_norway::Value) -> SyncPolicy {
-    let services = document.get("services").and_then(|s| s.as_mapping());
-    let values: Vec<String> = services
+/// The labels of each service of a compose file. Compose takes them as a map
+/// (`key: value`) or as a list (`key=value`).
+fn labels_of(document: &serde_norway::Value) -> Vec<HashMap<String, String>> {
+    let scalar = |v: &serde_norway::Value| match v {
+        serde_norway::Value::String(s) => Some(s.clone()),
+        serde_norway::Value::Bool(b) => Some(b.to_string()),
+        serde_norway::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    document
+        .get("services")
+        .and_then(|s| s.as_mapping())
         .into_iter()
         .flat_map(|services| services.values())
         .filter_map(|service| service.get("labels"))
-        .filter_map(|labels| match labels {
+        .map(|labels| match labels {
             serde_norway::Value::Mapping(map) => map
-                .get(LABEL_SYNC)
-                .map(|v| v.as_str().map_or_else(|| format!("{v:?}"), str::to_string)),
+                .iter()
+                .filter_map(|(k, v)| Some((k.as_str()?.to_string(), scalar(v)?)))
+                .collect(),
             serde_norway::Value::Sequence(items) => items
                 .iter()
-                .filter_map(|item| item.as_str()?.strip_prefix(LABEL_SYNC)?.strip_prefix('='))
-                .map(str::to_string)
-                .next(),
-            _ => None,
+                .filter_map(|item| item.as_str()?.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            _ => HashMap::new(),
         })
-        .collect();
-    SyncPolicy::from_values(values.iter().map(String::as_str))
+        .collect()
 }
 
 #[async_trait]
@@ -140,11 +148,11 @@ impl ServiceCatalog for FileCatalog {
             .map(str::to_string))
     }
 
-    async fn sync_policy(&self, service: &ServiceDefinition) -> Result<SyncPolicy> {
+    async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
         let content = self.read_compose(service).await?;
         let document: serde_norway::Value = serde_norway::from_str(&content)
             .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
-        Ok(policy_of(&document))
+        Ok(ServiceOptions::from_labels(&labels_of(&document)))
     }
 
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {

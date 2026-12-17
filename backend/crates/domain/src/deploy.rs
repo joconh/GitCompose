@@ -13,6 +13,8 @@ pub enum Trigger {
     Manual,
     /// A scheduled attempt after a failure.
     Retry,
+    /// The agent repaired a service that drifted from Git (self-heal).
+    Heal,
 }
 
 impl Trigger {
@@ -21,11 +23,12 @@ impl Trigger {
             Self::Sync => "sync",
             Self::Manual => "manual",
             Self::Retry => "retry",
+            Self::Heal => "heal",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Sync, Self::Manual, Self::Retry]
+        [Self::Sync, Self::Manual, Self::Retry, Self::Heal]
             .into_iter()
             .find(|t| t.as_str() == value)
     }

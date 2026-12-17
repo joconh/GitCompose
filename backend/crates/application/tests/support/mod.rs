@@ -11,12 +11,12 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, DeployDeps, DeployLog, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses,
-    Synchronizer,
+    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
+    Migrator, SyncStatuses, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
-use git_compose_domain::policy::SyncPolicy;
+use git_compose_domain::policy::ServiceOptions;
 use git_compose_domain::secrets::VaultItem;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 
@@ -29,7 +29,8 @@ pub struct State {
     pub changed_files: Vec<String>,
     pub services: Vec<ServiceDefinition>,
     pub compose: HashMap<String, String>,
-    pub policies: HashMap<String, SyncPolicy>,
+    pub options: HashMap<String, ServiceOptions>,
+    pub user_stops: std::collections::HashSet<String>,
     pub images: HashMap<String, String>,
     pub containers: Vec<RuntimeContainer>,
     pub vault: HashMap<String, VaultItem>,
@@ -199,8 +200,8 @@ impl ServiceCatalog for World {
     async fn image_of(&self, _: &ServiceDefinition, key: &str) -> Result<Option<String>> {
         Ok(self.with(|s| s.images.get(key).cloned()))
     }
-    async fn sync_policy(&self, service: &ServiceDefinition) -> Result<SyncPolicy> {
-        Ok(self.with(|s| s.policies.get(&service.name).copied().unwrap_or_default()))
+    async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
+        Ok(self.with(|s| s.options.get(&service.name).copied().unwrap_or_default()))
     }
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {
         Ok(BTreeMap::from([(
@@ -235,6 +236,21 @@ impl ContainerQuery for World {
                 .cloned()
                 .collect()
         }))
+    }
+}
+
+#[async_trait]
+impl UserStops for World {
+    async fn mark(&self, id: &str) -> Result<()> {
+        self.with(|s| s.user_stops.insert(id.to_string()));
+        Ok(())
+    }
+    async fn clear(&self, id: &str) -> Result<()> {
+        self.with(|s| s.user_stops.remove(id));
+        Ok(())
+    }
+    async fn stopped(&self) -> Result<std::collections::HashSet<String>> {
+        Ok(self.with(|s| s.user_stops.clone()))
     }
 }
 
@@ -538,6 +554,22 @@ impl World {
             deployer,
             self.arc(),
         )
+    }
+
+    pub fn healer(&self) -> Healer {
+        let deployer = self.deployer();
+        Healer::new(
+            Arc::new(self.statuses_for(deployer.clone())),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            deployer,
+            self.arc(),
+        )
+    }
+
+    pub fn operator(&self) -> ContainerOperator {
+        ContainerOperator::new(self.arc(), self.arc())
     }
 
     pub fn deploy_log(&self) -> DeployLog {

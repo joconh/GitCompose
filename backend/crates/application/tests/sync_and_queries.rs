@@ -321,10 +321,8 @@ async fn a_failed_deploy_does_not_replace_the_file_the_diff_is_against() {
 
 fn manual(world: &World, service: &str) {
     world.with(|s| {
-        s.policies.insert(
-            service.into(),
-            git_compose_domain::policy::SyncPolicy::Manual,
-        );
+        s.options.entry(service.into()).or_default().sync =
+            git_compose_domain::policy::SyncPolicy::Manual;
     });
 }
 

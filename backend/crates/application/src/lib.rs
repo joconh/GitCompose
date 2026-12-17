@@ -5,17 +5,21 @@ pub mod ports;
 
 mod backups;
 mod deploy;
+mod heal;
 mod history;
 mod inspect;
 mod migrate;
+mod operate;
 mod status;
 mod sync;
 
 pub use backups::{Backup, Backups};
 pub use deploy::{DeployDeps, Deployer};
+pub use heal::Healer;
 pub use history::{ComposeDiff, DeployLog};
 pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
+pub use operate::ContainerOperator;
 pub use status::{ServiceSync, SyncStatuses};
 pub use sync::{SyncStatus, Synchronizer};
 

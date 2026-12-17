@@ -94,7 +94,12 @@ impl SyncStatuses {
                     }
                 },
             };
-            let policy = self.catalog.sync_policy(&service).await.unwrap_or_default();
+            let policy = self
+                .catalog
+                .options(&service)
+                .await
+                .unwrap_or_default()
+                .sync;
             statuses.push(ServiceSync {
                 name: service.name,
                 state,
