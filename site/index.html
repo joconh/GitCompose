@@ -53,9 +53,9 @@ shows you what is running.</p>
 <div class="grid">
 <div class="card"><h3>GitOps deploys</h3><p>Git is the source of truth. Changed services are redeployed; unchanged ones are left alone. Changed config files that are only mounted trigger a recreate, which plain Compose would miss.</p></div>
 <div class="card"><h3>Secrets from Bitwarden</h3><p>Works with Bitwarden and Vaultwarden. Placeholders in the compose file become environment variables of one <code>docker compose</code> process. A missing secret stops the deploy.</p></div>
-<div class="card"><h3>Sync status <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>Every service is Synced, Out of sync, Failed or Progressing, worked out by comparing Compose's configuration hash with what is running.</p></div>
-<div class="card"><h3>Retries and history <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>A failed deploy is retried after 1, 2, 4, 8 and 16 minutes, also after a restart. Every attempt is kept with its commit, trigger, result and output with secrets removed.</p></div>
-<div class="card"><h3>Diff <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>See what the next deploy would change: the compose file in Git against the last one deployed. Secrets stay as placeholders.</p></div>
+<div class="card"><h3>Sync status</h3><p>Every service is Synced, Out of sync, Failed or Progressing, worked out by comparing Compose's configuration hash with what is running.</p></div>
+<div class="card"><h3>Retries and history</h3><p>A failed deploy is retried after 1, 2, 4, 8 and 16 minutes, also after a restart. Every attempt is kept with its commit, trigger, result and output with secrets removed.</p></div>
+<div class="card"><h3>Diff</h3><p>See what the next deploy would change: the compose file in Git against the last one deployed. Secrets stay as placeholders.</p></div>
 <div class="card"><h3>PostgreSQL major upgrades</h3><p>Change the image from 16 to 17 and the agent dumps and restores into a new server, keeping the old data directory as a backup. It recovers if it is interrupted.</p></div>
 <div class="card"><h3>Live dashboard</h3><p>Containers, live logs, CPU and memory, files, a secret audit, start, stop and restart, and Docker disk usage and pruning.</p></div>
 <div class="card"><h3>Notifications</h3><p>Telegram messages when a deploy succeeds or fails, when a retry is scheduled and when a migration starts.</p></div>
@@ -66,11 +66,11 @@ shows you what is running.</p>
 <h2 id="see">See what happened</h2>
 <figure>
 <img class="shot" src="assets/screenshots/history.png" width="1360" height="860" loading="lazy" alt="The History tab of a service showing a failed deploy with its output and two earlier successful ones.">
-<figcaption>History: when, how long, what started it, which commit, and what Compose printed. <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></figcaption>
+<figcaption>History: when, how long, what started it, which commit, and what Compose printed.</figcaption>
 </figure>
 <figure>
 <img class="shot" src="assets/screenshots/diff.png" width="1360" height="860" loading="lazy" alt="The Diff tab showing one changed image line in a compose file, in red and green.">
-<figcaption>Diff: the image line that Git changed and that has not been deployed. <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></figcaption>
+<figcaption>Diff: the image line that Git changed and that has not been deployed.</figcaption>
 </figure>
 </section>
 

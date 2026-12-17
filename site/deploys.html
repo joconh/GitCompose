@@ -19,7 +19,7 @@
 <nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html" aria-current="page">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status next release</a></li><li><a href="#history">History next release</a></li><li><a href="#diff">Diff next release</a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
 <h1>Deploys</h1>
 <p class="lead">What the agent does when Git changes, what it shows you, and what it does when something fails.</p>
 
@@ -46,7 +46,7 @@
 <h2 id="retries">Failed deploys</h2>
 <p>A deploy that fails is tried again after 1 minute, then 2, 4, 8 and 16: six attempts in all, and a notification says when the next one is. A retry still waiting when the agent stops runs after the next start. A deploy that succeeds ends the sequence; one that fails again, whatever started it, counts as the next attempt. After the last attempt the agent gives up until the service is deployed again.</p>
 
-<h2 id="status">Sync status <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<h2 id="status">Sync status </h2>
 <p>Each service card and detail page shows whether the service matches Git. The agent asks Compose for the hash of the configuration Git would deploy and compares it with the hash Compose stored on each running container.</p>
 <div class="table"><table>
 <thead><tr><th>State</th><th>Meaning</th></tr></thead>
@@ -59,11 +59,11 @@
 </tbody></table></div>
 <p>The hash covers the resolved configuration, secrets included, so a changed secret value also shows as out of sync. The states are cached for a few minutes per commit so that refreshing the dashboard does not call the vault each time.</p>
 
-<h2 id="history">History <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<h2 id="history">History </h2>
 <p>Every deploy attempt is kept: the commit, what started it (<em>sync</em>, <em>manual</em> or <em>retry</em>), the start and duration, the result and what <code>docker compose</code> printed, from which the secrets have been removed. The last 50 per service are kept in <code>state.db</code>. Open a service and choose <strong>History</strong>.</p>
 <figure><img class="shot" src="assets/screenshots/history.png" width="1360" height="860" loading="lazy" alt="The History tab with a failed deploy and its output."></figure>
 
-<h2 id="diff">Diff <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<h2 id="diff">Diff </h2>
 <p>The <strong>Diff</strong> tab compares the compose file in Git with the one of the last successful deploy, line by line, so you can see what the next deploy would change, or what a failed one never applied.</p>
 <figure><img class="shot" src="assets/screenshots/diff.png" width="1360" height="860" loading="lazy" alt="The Diff tab showing a changed image tag."></figure>
 <ul>

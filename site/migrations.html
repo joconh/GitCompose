@@ -19,7 +19,7 @@
 <nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html" aria-current="page">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#opt-in">Opt in</a></li><li><a href="#what-happens">What happens</a></li><li><a href="#limits">Limits</a></li><li><a href="#backups">Backups</a></li><li><a href="#disk">Disk space</a></li><li><a href="#interrupted">If it was interrupted next release</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#opt-in">Opt in</a></li><li><a href="#what-happens">What happens</a></li><li><a href="#limits">Limits</a></li><li><a href="#backups">Backups</a></li><li><a href="#disk">Disk space</a></li><li><a href="#interrupted">If it was interrupted </a></li></ul></aside><article class="doc">
 <h1>Database migrations</h1>
 <p class="lead">PostgreSQL cannot start on the data of another major version. When the image of an opted-in container changes major version, up or down, the agent migrates the data before deploying.</p>
 
@@ -75,7 +75,7 @@
 <h2 id="disk">Disk space</h2>
 <p>Before stopping anything, the agent checks that the filesystem holds a second copy of the data plus 20%. If not, the migration is refused and the error states how much is needed and how much is free.</p>
 
-<h2 id="interrupted">If it was interrupted <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<h2 id="interrupted">If it was interrupted </h2>
 <p>After a crash, <code>docker kill</code> or a power cut, the next deploy of the service repairs what was left, before starting it, and sends a notification:</p>
 <ul>
 <li>The data directory is missing and <code>&lt;name&gt;_migration_temp</code> exists: the swap was cut between its two renames. The new data is complete, so it is moved into place.</li>

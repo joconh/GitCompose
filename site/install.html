@@ -23,7 +23,7 @@
 <h1>Install</h1>
 <p class="lead">Run the agent as a container on the Docker host it should manage.</p>
 
-<div class="note"><p>The numbered image <code>ghcr.io/joconh/gitcompose:1.1.0</code> is the latest release. Sync status, retries, history, diff and the other features marked <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span> are on the main branch and arrive with the next release. Use <code>:latest</code> once it is published.</p></div>
+<div class="note"><p>The latest release is <strong>1.2.0</strong>. It includes everything described on this site.</p></div>
 
 <h2 id="requirements">You need</h2>
 <ul>
@@ -79,7 +79,7 @@ TELEGRAM_CHAT_ID=</code></pre>
 <h2 id="run">2. Run</h2>
 <pre><code>services:
   git-compose-agent:
-    image: ghcr.io/joconh/gitcompose:1.1.0   # or :latest for the newest release
+    image: ghcr.io/joconh/gitcompose:1.2.0   # or :latest for the newest release
     container_name: git-compose-agent
     restart: unless-stopped
     stop_grace_period: 1h
