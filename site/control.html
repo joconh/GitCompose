@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Control · git-compose</title>
+<meta name="description" content="Control what git-compose does: manual sync, self-heal, prune, rollback, deploy order, hooks, and flags for changed secrets and newer images.">
+<meta property="og:title" content="Control · git-compose">
+<meta property="og:description" content="Control what git-compose does: manual sync, self-heal, prune, rollback, deploy order, hooks, and flags for changed secrets and newer images.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html" aria-current="page">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Hold a service back: manual sync</a></li><li><a href="#self-heal">Repair drift: self-heal</a></li><li><a href="#prune">Clean up what you delete: prune</a></li><li><a href="#rollback">Roll back</a></li><li><a href="#order">Deploy order</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#flags">What the dashboard flags</a></li><li><a href="#upgrading">Upgrading to 1.3</a></li></ul></aside><article class="doc">
+<h1>Control</h1>
+<p class="lead">By default the agent deploys what changed and leaves everything else alone. These options, all set with <code>gitcompose.*</code> labels in the compose file, give you more control. All of them are off or neutral unless you ask.</p>
+<p>A label goes on any service of the compose file. The project is deployed as a whole, so the agent reads the labels of all its services together.</p>
+
+<h2 id="sync">Hold a service back: manual sync</h2>
+<pre><code>services:
+  app:
+    image: myapp:1
+    labels:
+      gitcompose.sync: manual   # or &quot;automatic&quot;, the default</code></pre>
+<ul>
+<li>A change in Git shows the service as <strong>Out of sync</strong>. Nothing is deployed, and the card carries a <strong>Manual</strong> badge.</li>
+<li>Press <strong>Redeploy</strong> to deploy what Git has now. <strong>Force Sync</strong> and the webhook only pull, so they hold it back too.</li>
+<li>One <code>manual</code> anywhere in the file makes the whole service manual. A value that is not <code>automatic</code> or <code>manual</code> counts as <code>manual</code>, so a typo never deploys something you meant to hold back.</li>
+</ul>
+
+<h2 id="self-heal">Repair drift: self-heal</h2>
+<pre><code>    labels:
+      gitcompose.self_heal: &quot;true&quot;</code></pre>
+<ul>
+<li>After each sync, a service that no longer matches Git is deployed again: a changed or removed container, or one that stopped by itself. The deploy shows in <a href="deploys.html#history">History</a> as <code>heal</code>.</li>
+<li>A container you stop from the dashboard is left alone until you start it again.</li>
+<li>A manual or paused service is never healed. If the repair fails, the usual retries take over; it is not tried again on every pass.</li>
+</ul>
+
+<h2 id="prune">Clean up what you delete: prune</h2>
+<pre><code>    labels:
+      gitcompose.prune: &quot;true&quot;</code></pre>
+<p>Without it, deleting a service directory leaves its containers running, and the agent tells you once. With it, at the next sync the agent runs <code>docker compose -p &lt;name&gt; down --remove-orphans</code>.</p>
+<div class="warn"><p><strong>Volumes are never removed.</strong> The data stays on the server; remove it yourself when you are sure. The label is read from the compose file of the last successful deploy, so set it before you delete the directory. Renaming a directory counts as deleting the old one.</p></div>
+
+<h2 id="rollback">Roll back</h2>
+<p>In a service's <strong>History</strong>, press <strong>Roll back</strong> on an earlier successful deploy and confirm.</p>
+<ul>
+<li>The agent deploys that service's files <strong>as they were at that commit</strong>, mounted files included. Other services are untouched.</li>
+<li>The service is then <strong>paused</strong>: not a sync, the webhook, self-heal or a retry deploys it. The card shows <strong>Paused at <code>abc1234</code></strong>.</li>
+<li><strong>Resume</strong> deploys what Git has now and hands the service back to the agent. Redeploy also deploys what Git has now but keeps the pause.</li>
+<li>If the rollback itself fails, the service stays paused, so nothing puts the broken version back.</li>
+<li>The old files run from a copy in the state directory, so a bind mount of a relative path points at that copy while the service is paused.</li>
+</ul>
+
+<h2 id="order">Deploy order</h2>
+<pre><code>services:
+  api:
+    image: myapi:1
+    labels:
+      gitcompose.after: &quot;db, cache&quot;</code></pre>
+<p>When one sync deploys several services, the ones named go first. It only orders: a failed service does not stop the rest, and a name that is not deployed in this sync forces nothing. A cycle is not an error.</p>
+
+<h2 id="hooks">Hooks</h2>
+<pre><code>services:
+  app:
+    image: myapp:1
+    labels:
+      gitcompose.pre_deploy: &quot;php artisan migrate --force&quot;
+      gitcompose.post_deploy: &quot;sh -c &#x27;php artisan cache:clear &amp;&amp; echo done&#x27;&quot;</code></pre>
+<ul>
+<li>The command runs in a fresh container of the service that carries the label (<code>docker compose run --rm --no-deps</code>), with its image, environment, mounts and secrets. Nothing runs on the agent's own host.</li>
+<li>It is split into words with quotes as in a shell, but <strong>no shell runs</strong>: use <code>sh -c '...'</code> for pipes or variables.</li>
+<li>A failing <code>pre_deploy</code> stops the deploy before <code>up</code>. A failing <code>post_deploy</code> marks the deploy failed, though the containers are up. Either way the retries apply and the output is in History.</li>
+<li>A hook that runs for more than 10 minutes is stopped and counts as failed.</li>
+</ul>
+
+<h2 id="flags">What the dashboard flags</h2>
+<ul>
+<li><strong>Secret changed.</strong> The service is out of sync, its compose file in Git is the one last deployed and none of its files changed. A secret in the vault is the likely cause. Redeploy to apply it, or turn on self-heal.</li>
+<li><strong>Update available.</strong> The registry gives the image tag another digest than the copy on the server. Redeploy does not pull a tag it already has: run <code>docker compose pull</code> on the server.</li>
+</ul>
+<p>Neither deploys anything. The agent asks each registry at most once every 6 hours per image, through the Docker daemon, so a private registry works if the daemon is logged in. Images pinned by digest or named with a variable are not checked.</p>
+
+<h2 id="upgrading">Upgrading to 1.3</h2>
+<p>Every label the agent reads now starts with <code>gitcompose.</code>. The old <code>gitops.*</code> names are <strong>no longer read</strong>, with no warning.</p>
+<div class="table"><table>
+<thead><tr><th>Before</th><th>Now</th></tr></thead>
+<tbody>
+<tr><td><code>gitops.migration.*</code></td><td><code>gitcompose.migration.*</code> (<code>enabled</code>, <code>driver</code>, <code>strategy</code>, <code>user</code>, <code>volume_path</code>)</td></tr>
+<tr><td><code>gitops.depends_on</code></td><td><code>gitcompose.depends_on</code></td></tr>
+</tbody></table></div>
+<p>Rename them in your services repository, push, then update the agent:</p>
+<pre><code>grep -rl &#x27;gitops\.&#x27; --include=docker-compose.yml . \
+  | xargs sed -i &#x27;s/gitops\.\(migration\|depends_on\)/gitcompose.\1/g&#x27;
+git commit -am &quot;Rename the git-compose labels&quot; &amp;&amp; git push</code></pre>
+<p>A service that still has the old labels is deployed normally, but its major-version upgrade is not migrated. Check any database before you raise its image version.</p>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

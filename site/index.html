@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main>
@@ -58,6 +58,8 @@ shows you what is running.</p>
 <div class="card"><h3>Diff</h3><p>See what the next deploy would change: the compose file in Git against the last one deployed. Secrets stay as placeholders.</p></div>
 <div class="card"><h3>PostgreSQL major upgrades</h3><p>Change the image from 16 to 17 and the agent dumps and restores into a new server, keeping the old data directory as a backup. It recovers if it is interrupted.</p></div>
 <div class="card"><h3>Live dashboard</h3><p>Containers, live logs, CPU and memory, files, a secret audit, start, stop and restart, and Docker disk usage and pruning.</p></div>
+<div class="card"><h3>Control</h3><p>Hold a service back with a manual sync policy, let it repair itself, roll it back to an earlier deploy, order services and run hooks, and clean up what you delete from Git. All of it is opt in, with labels in the compose file. <a href="control.html">Read more</a>.</p></div>
+<div class="card"><h3>Flags</h3><p>A badge when a vault secret changed and the service is not yet redeployed, and when the registry has a newer image than the one running.</p></div>
 <div class="card"><h3>Notifications</h3><p>Telegram messages when a deploy succeeds or fails, when a retry is scheduled and when a migration starts.</p></div>
 </div>
 </section>
@@ -84,7 +86,7 @@ shows you what is running.</p>
 
 <section>
 <h2 id="scope">What it is not</h2>
-<p>git-compose manages one Docker host. There are no multiple hosts, user accounts or roles, and no secret stores other than Bitwarden and Vaultwarden. It does not yet redeploy automatically when something drifts from Git, or remove services you delete from the repository. The <a href="roadmap.html">roadmap</a> says what is planned.</p>
+<p>git-compose manages one Docker host. There are no multiple hosts, user accounts or roles, and no secret stores other than Bitwarden and Vaultwarden. Self-heal and prune are off unless a service asks for them, and prune never removes volumes. The <a href="roadmap.html">roadmap</a> says what is planned.</p>
 </section>
 </main>
 </div>
