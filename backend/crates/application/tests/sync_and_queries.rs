@@ -318,3 +318,53 @@ async fn a_failed_deploy_does_not_replace_the_file_the_diff_is_against() {
         Err(Error::NotFound(_))
     ));
 }
+
+fn manual(world: &World, service: &str) {
+    world.with(|s| {
+        s.policies.insert(
+            service.into(),
+            git_compose_domain::policy::SyncPolicy::Manual,
+        );
+    });
+}
+
+#[tokio::test]
+async fn a_manual_service_is_not_redeployed_by_a_sync() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.add_service("api", "b");
+    manual(&world, "web");
+    world.with(|s| s.changed_files = vec!["web/nginx.conf".into(), "api/f".into()]);
+    world.synchronizer().run().await.unwrap();
+    assert!(!world.happened("up web"));
+    assert!(world.happened("up api"));
+}
+
+#[tokio::test]
+async fn a_manual_service_can_still_be_deployed_on_request() {
+    let world = World::default();
+    world.add_service("web", "a");
+    manual(&world, "web");
+    world.deployer().deploy("web").await.unwrap();
+    assert!(world.happened("up web"));
+}
+
+#[tokio::test]
+async fn the_status_tells_each_services_policy() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.add_service("api", "b");
+    manual(&world, "web");
+    let policies: Vec<_> = world
+        .statuses()
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.name, s.policy.as_str()))
+        .collect();
+    assert_eq!(
+        policies,
+        [("web".into(), "manual"), ("api".into(), "automatic")]
+    );
+}

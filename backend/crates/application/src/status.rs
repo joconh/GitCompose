@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::deploy::{Outcome, needs_recreate};
+use git_compose_domain::policy::SyncPolicy;
 use git_compose_domain::service::{Observed, SyncEvidence, SyncState, sync_state};
 
 use crate::deploy::Deployer;
@@ -22,6 +23,7 @@ const LOOKBACK: usize = 20;
 pub struct ServiceSync {
     pub name: String,
     pub state: SyncState,
+    pub policy: SyncPolicy,
 }
 
 struct Remembered {
@@ -92,9 +94,11 @@ impl SyncStatuses {
                     }
                 },
             };
+            let policy = self.catalog.sync_policy(&service).await.unwrap_or_default();
             statuses.push(ServiceSync {
                 name: service.name,
                 state,
+                policy,
             });
         }
         Ok(statuses)

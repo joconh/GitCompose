@@ -28,7 +28,7 @@ curl -b jar http://localhost:8000/api/v1/services
 | `POST /sync` | Sync now |
 | `POST /webhook` | Push webhook from the Git host; needs no session, only a signed body, and exists only when `WEBHOOK_SECRET` is set. Answers `202` at once, `401` for a bad signature |
 | `GET /services` | Services and their container state |
-| `GET /sync/services` | Sync state of each service: `synced`, `out_of_sync`, `failed`, `progressing` or `unknown` |
+| `GET /sync/services` | Sync state of each service (`synced`, `out_of_sync`, `failed`, `progressing` or `unknown`) and its policy (`automatic` or `manual`) |
 | `POST /services/{name}/deployments` | Deploy |
 | `GET /services/{name}/deploys` | Deploy history, newest first |
 | `GET /services/{name}/diff` | The compose file in Git against the last deployed one |

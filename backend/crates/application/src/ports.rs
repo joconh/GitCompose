@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use futures::stream::BoxStream;
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
+use git_compose_domain::policy::SyncPolicy;
 use git_compose_domain::secrets::VaultItem;
 use git_compose_domain::system::{DiskUsage, PruneReport};
 
@@ -50,6 +51,8 @@ pub trait ServiceCatalog: Send + Sync {
     async fn read_compose(&self, service: &ServiceDefinition) -> Result<String>;
     /// The `image` of one entry under `services:` in the compose file.
     async fn image_of(&self, service: &ServiceDefinition, key: &str) -> Result<Option<String>>;
+    /// How the compose file asks to be synced.
+    async fn sync_policy(&self, service: &ServiceDefinition) -> Result<SyncPolicy>;
     /// Viewable files of the service directory, by relative path.
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>>;
 }

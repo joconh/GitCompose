@@ -16,6 +16,7 @@ use git_compose_application::{
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
+use git_compose_domain::policy::SyncPolicy;
 use git_compose_domain::secrets::VaultItem;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 
@@ -28,6 +29,7 @@ pub struct State {
     pub changed_files: Vec<String>,
     pub services: Vec<ServiceDefinition>,
     pub compose: HashMap<String, String>,
+    pub policies: HashMap<String, SyncPolicy>,
     pub images: HashMap<String, String>,
     pub containers: Vec<RuntimeContainer>,
     pub vault: HashMap<String, VaultItem>,
@@ -196,6 +198,9 @@ impl ServiceCatalog for World {
     }
     async fn image_of(&self, _: &ServiceDefinition, key: &str) -> Result<Option<String>> {
         Ok(self.with(|s| s.images.get(key).cloned()))
+    }
+    async fn sync_policy(&self, service: &ServiceDefinition) -> Result<SyncPolicy> {
+        Ok(self.with(|s| s.policies.get(&service.name).copied().unwrap_or_default()))
     }
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {
         Ok(BTreeMap::from([(

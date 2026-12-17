@@ -4,6 +4,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use git_compose_domain::changes::affected_services;
 use git_compose_domain::deploy::{Trigger, needs_recreate};
+use git_compose_domain::policy::SyncPolicy;
 use git_compose_domain::service::duplicate_names;
 use tokio::sync::{Mutex, RwLock};
 
@@ -135,6 +136,15 @@ impl Synchronizer {
             self.notifier.failure(&message).await;
         }
         for name in affected_services(&changed, &directories) {
+            let Some(service) = services.iter().find(|s| s.name == name) else {
+                continue;
+            };
+            // A compose file that cannot be read is left to the deploy to report.
+            let policy = self.catalog.sync_policy(service).await.unwrap_or_default();
+            if policy == SyncPolicy::Manual {
+                tracing::info!(service = name, "changed in Git, held back: sync is manual");
+                continue;
+            }
             // Compose does not notice a changed file that is only mounted.
             let recreate = services.iter().find(|s| s.name == name).is_some_and(|s| {
                 let compose_file = s.compose_path.rsplit('/').next().unwrap_or_default();

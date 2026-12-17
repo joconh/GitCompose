@@ -24,8 +24,11 @@ describe('API v1 adapter', () => {
   })
 
   it('maps the sync states by service and shows a state it does not know as unknown', async () => {
-    const http = client([{ name: 'web', state: 'out_of_sync' }, { name: 'db', state: 'brand_new' }])
-    await expect(api(http).services.listSyncStates()).resolves.toEqual({ web: 'out_of_sync', db: 'unknown' })
+    const http = client([{ name: 'web', state: 'out_of_sync', policy: 'manual' }, { name: 'db', state: 'brand_new', policy: 'later' }])
+    await expect(api(http).services.listSyncStates()).resolves.toEqual({
+      web: { state: 'out_of_sync', policy: 'manual' },
+      db: { state: 'unknown', policy: 'manual' },
+    })
     expect(http.get).toHaveBeenCalledWith('/api/v1/sync/services')
   })
 

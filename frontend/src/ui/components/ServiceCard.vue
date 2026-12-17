@@ -15,7 +15,8 @@ const isDeploying = ref(false)
 
 const statusClass = computed(() =>
   isDeploying.value ? 'border-blue-500/50 animate-pulse' : cardClass(props.service.status))
-const sync = computed(() => store.syncStates[props.service.name])
+const sync = computed(() => store.syncStates[props.service.name]?.state)
+const isManual = computed(() => store.syncStates[props.service.name]?.policy === 'manual')
 const lastDeployed = computed(() => formatDateTime(props.service.lastUpdated, 'short', 'Unknown'))
 
 const handleDeploy = async () => {
@@ -51,6 +52,14 @@ const goToDetail = () => router.push(`/service/${props.service.name}`)
         :class="['text-xs px-2 py-0.5 rounded font-semibold border', syncClass(sync)]"
       >
         {{ syncLabel(sync) }}
+      </span>
+      <span
+        v-if="isManual"
+        data-testid="sync-policy"
+        title="Changes in Git are not deployed until you deploy"
+        class="ml-2 text-xs px-2 py-0.5 rounded border border-gray-600 text-gray-400"
+      >
+        Manual
       </span>
     </div>
 

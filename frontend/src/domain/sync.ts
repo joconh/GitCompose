@@ -9,6 +9,19 @@ const labels: Record<SyncState, string> = {
   unknown: 'Unknown',
 }
 
+/** `manual` services are only deployed on request; Git changes show as out of sync. */
+export type SyncPolicy = 'automatic' | 'manual'
+
+/** A policy this version does not know is the safe one: nothing deploys by itself. */
+export function parseSyncPolicy(value: string): SyncPolicy {
+  return value === 'automatic' ? 'automatic' : 'manual'
+}
+
+export interface ServiceSync {
+  state: SyncState
+  policy: SyncPolicy
+}
+
 /** A state this version does not know is shown as unknown, not hidden. */
 export function parseSyncState(value: string): SyncState {
   return Object.hasOwn(labels, value) ? (value as SyncState) : 'unknown'
