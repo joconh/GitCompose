@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{ServiceCatalog, ServiceDefinition};
 use git_compose_domain::files::is_viewable;
-use git_compose_domain::policy::ServiceOptions;
+use git_compose_domain::policy::{ComposeService, ServiceOptions};
 
 use crate::{blocking, external};
 
@@ -94,9 +94,9 @@ fn read(path: &str) -> Result<String> {
     fs::read_to_string(path).map_err(external)
 }
 
-/// The labels of each service of a compose file. Compose takes them as a map
-/// (`key: value`) or as a list (`key=value`).
-fn labels_of(document: &serde_norway::Value) -> Vec<HashMap<String, String>> {
+/// The services of a compose file with their labels. Compose takes labels as a
+/// map (`key: value`) or as a list (`key=value`).
+fn services_of(document: &serde_norway::Value) -> Vec<ComposeService> {
     let scalar = |v: &serde_norway::Value| match v {
         serde_norway::Value::String(s) => Some(s.clone()),
         serde_norway::Value::Bool(b) => Some(b.to_string()),
@@ -107,19 +107,24 @@ fn labels_of(document: &serde_norway::Value) -> Vec<HashMap<String, String>> {
         .get("services")
         .and_then(|s| s.as_mapping())
         .into_iter()
-        .flat_map(|services| services.values())
-        .filter_map(|service| service.get("labels"))
-        .map(|labels| match labels {
-            serde_norway::Value::Mapping(map) => map
-                .iter()
-                .filter_map(|(k, v)| Some((k.as_str()?.to_string(), scalar(v)?)))
-                .collect(),
-            serde_norway::Value::Sequence(items) => items
-                .iter()
-                .filter_map(|item| item.as_str()?.split_once('='))
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            _ => HashMap::new(),
+        .flatten()
+        .filter_map(|(name, service)| {
+            let labels = match service.get("labels") {
+                Some(serde_norway::Value::Mapping(map)) => map
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.as_str()?.to_string(), scalar(v)?)))
+                    .collect(),
+                Some(serde_norway::Value::Sequence(items)) => items
+                    .iter()
+                    .filter_map(|item| item.as_str()?.split_once('='))
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                _ => HashMap::new(),
+            };
+            Some(ComposeService {
+                name: name.as_str()?.to_string(),
+                labels,
+            })
         })
         .collect()
 }
@@ -151,7 +156,7 @@ impl ServiceCatalog for FileCatalog {
     async fn options_in(&self, content: &str) -> Result<ServiceOptions> {
         let document: serde_norway::Value = serde_norway::from_str(content)
             .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
-        Ok(ServiceOptions::from_labels(&labels_of(&document)))
+        Ok(ServiceOptions::from_services(&services_of(&document)))
     }
 
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {

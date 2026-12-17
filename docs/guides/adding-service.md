@@ -146,3 +146,45 @@ A deploy broke something and the fix is not ready? Open the service, go to
 - The old files run from a copy kept in the state directory
   (`<STATE_DIR>/rollback/<service>`), not from the Git work tree, so a bind
   mount of a relative path points at that copy while the service is paused.
+
+## Deploy order and hooks
+
+**Order.** When one sync deploys several services, `gitcompose.after` names the
+services (directories) that go first, separated by commas:
+
+```yaml
+services:
+  api:
+    image: myapi:1
+    labels:
+      gitcompose.after: "db, cache"
+```
+
+It only orders: a service that failed does not stop the ones after it, and a
+name that is not deployed in this sync forces nothing. A cycle is not an error;
+each service is still deployed once.
+
+**Hooks.** A command can run before or after the deploy, in a fresh container
+of the service that carries the label (`docker compose run --rm --no-deps`):
+
+```yaml
+services:
+  app:
+    image: myapp:1
+    labels:
+      gitcompose.pre_deploy: "php artisan migrate --force"
+      gitcompose.post_deploy: "sh -c 'php artisan cache:clear && echo done'"
+```
+
+- It runs with the service's image, environment and mounts, and with its
+  secrets. The container is removed afterwards. Nothing runs on the agent's own
+  host.
+- The command is split into words, with quotes as in a shell, but **no shell
+  runs**: use `sh -c '...'` for pipes or variables.
+- A failing `pre_deploy` stops the deploy, so `up` is not run. A failing
+  `post_deploy` marks the deploy as failed, though the containers are already
+  up. Either way the usual retries apply, and the output is in **History**.
+- A hook that runs longer than 10 minutes is stopped and counts as failed.
+- The `pre_deploy` of a service runs before its image is pulled by `up`, so it
+  uses the image already on the server on the first deploy of a new version.
+  Pull it in the hook's own service if it must be the new one.
