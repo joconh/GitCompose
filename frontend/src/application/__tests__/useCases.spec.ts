@@ -12,6 +12,7 @@ const report = {
 const serviceGateway = () => ({
   getStatus: vi.fn().mockResolvedValue(status),
   listServices: vi.fn().mockResolvedValue([]),
+  listSyncStates: vi.fn().mockResolvedValue({}),
   sync: vi.fn().mockResolvedValue(undefined),
   deploy: vi.fn().mockResolvedValue(undefined),
 })

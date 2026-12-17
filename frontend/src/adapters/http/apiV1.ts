@@ -1,5 +1,6 @@
 /** The `/api/v1` adapter. Wire types are generated: `npm run api:types`. */
 import type { Gateways } from '../../application/ports'
+import { parseSyncState } from '../../domain/sync'
 import type { components } from './schema'
 
 type Dto = components['schemas']
@@ -66,6 +67,10 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
       async listServices() {
         const dtos = await call<Dto['ServiceDto'][]>(http.get(`${ROOT}/services`))
         return dtos.map((s) => ({ name: s.name, status: s.status, lastUpdated: s.last_updated ?? null }))
+      },
+      async listSyncStates() {
+        const dtos = await call<Dto['ServiceSyncDto'][]>(http.get(`${ROOT}/sync/services`))
+        return Object.fromEntries(dtos.map((s) => [s.name, parseSyncState(s.state)]))
       },
       async sync() {
         await call(http.post(`${ROOT}/sync`))

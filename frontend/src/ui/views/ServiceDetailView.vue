@@ -10,7 +10,8 @@ import LogsTab from '../components/detail/LogsTab.vue'
 import SecretsTab from '../components/detail/SecretsTab.vue'
 import { usePolling } from '../composables/usePolling'
 import { useGateways } from '../gateways'
-import { badgeClass } from '../statusStyles'
+import { syncLabel } from '../../domain/sync'
+import { badgeClass, syncClass } from '../statusStyles'
 import { useStatusStore } from '../stores/status'
 
 const route = useRoute()
@@ -25,6 +26,7 @@ const selectedContainer = ref('')
 const isDeploying = ref(false)
 
 const service = computed(() => store.services.find((s) => s.name === serviceName))
+const sync = computed(() => store.syncStates[serviceName])
 const tabs = computed(() => detailTabs(containers.value))
 
 const fetchContainers = async () => {
@@ -48,6 +50,7 @@ const handleRedeploy = async () => {
 
 onMounted(() => {
   if (!service.value) store.fetchServices()
+  store.fetchSyncStates()
   fetchContainers()
 })
 
@@ -69,6 +72,13 @@ usePolling(() => {
         <h1 class="text-2xl font-bold text-white truncate min-w-0">{{ serviceName }}</h1>
         <span v-if="service" :class="`px-2 py-0.5 border rounded text-xs uppercase flex-shrink-0 whitespace-nowrap ${badgeClass(service.status)}`">
           {{ service.status === 'unhealthy' ? 'RUNNING (UNHEALTHY)' : service.status }}
+        </span>
+        <span
+          v-if="sync"
+          data-testid="sync-state"
+          :class="`px-2 py-0.5 border rounded text-xs flex-shrink-0 whitespace-nowrap ${syncClass(sync)}`"
+        >
+          {{ syncLabel(sync) }}
         </span>
       </div>
       <button 

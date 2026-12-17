@@ -9,9 +9,14 @@ import { useStatusStore } from './stores/status'
 
 const statusStore = useStatusStore()
 const auth = useAuthStore()
-onMounted(auth.check)
+onMounted(async () => {
+  await auth.check()
+  if (auth.state === 'in') statusStore.fetchSyncStates()
+})
 usePolling(() => {
-  if (auth.state === 'in') statusStore.fetchStatus()
+  if (auth.state !== 'in') return
+  statusStore.fetchStatus()
+  statusStore.fetchSyncStates()
 }, 5000)
 </script>
 

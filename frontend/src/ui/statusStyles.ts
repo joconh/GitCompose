@@ -1,9 +1,19 @@
+import type { SyncState } from '../domain/sync'
+
 const badges: Record<string, string> = {
   running: 'bg-green-900/30 border-green-700/50 text-green-300',
   partial: 'bg-yellow-900/30 border-yellow-700/50 text-yellow-300',
   unhealthy: 'bg-red-900/30 border-red-700/50 text-red-300',
   restarting: 'bg-blue-900/30 border-blue-700/50 text-blue-300',
   failed: 'bg-red-900/30 border-red-700/50 text-red-300',
+}
+
+const syncBadges: Record<SyncState, string> = {
+  synced: 'bg-green-900/30 border-green-700/50 text-green-300',
+  out_of_sync: 'bg-yellow-900/30 border-yellow-700/50 text-yellow-300',
+  failed: 'bg-red-900/30 border-red-700/50 text-red-300',
+  progressing: 'bg-blue-900/30 border-blue-700/50 text-blue-300',
+  unknown: 'bg-gray-700/50 border-gray-600/50 text-gray-400',
 }
 
 const cards: Record<string, string> = {
@@ -50,3 +60,5 @@ export function containerHealthClass(status: string): string {
   if (value.includes('healthy')) return 'text-green-400'
   return 'text-gray-500'
 }
+
+export const syncClass = (state: SyncState) => syncBadges[state]
