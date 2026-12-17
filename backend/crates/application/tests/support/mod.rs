@@ -11,7 +11,7 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
+    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
@@ -35,6 +35,9 @@ pub struct State {
     pub host_names: Vec<String>,
     pub disk: Option<DiskSpace>,
     pub hashes: BTreeMap<String, String>,
+    pub head: String,
+    /// What `changed_between` returns.
+    pub changed_since: Vec<String>,
     pub restore_output: ExecOutput,
     pub ready_after: u32,
     pub uploaded: Vec<Option<Injection>>,
@@ -161,9 +164,19 @@ impl GitRepository for World {
     }
     async fn head(&self) -> Result<Commit> {
         Ok(Commit {
-            hash: "abc123".into(),
+            hash: self.with(|s| {
+                if s.head.is_empty() {
+                    "abc123".into()
+                } else {
+                    s.head.clone()
+                }
+            }),
             message: "latest".into(),
         })
+    }
+    async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        self.record(format!("git diff {from} {to}"))?;
+        Ok(self.with(|s| s.changed_since.clone()))
     }
 }
 
@@ -486,6 +499,22 @@ impl World {
 
     pub fn inspector(&self) -> Inspector {
         Inspector::new(self.arc(), self.arc(), self.arc(), self.arc())
+    }
+
+    pub fn statuses(&self) -> SyncStatuses {
+        self.statuses_for(self.deployer())
+    }
+
+    pub fn statuses_for(&self, deployer: Arc<Deployer>) -> SyncStatuses {
+        SyncStatuses::new(
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            deployer,
+            self.arc(),
+        )
     }
 
     pub fn backups(&self) -> Backups {

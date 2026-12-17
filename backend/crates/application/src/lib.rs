@@ -7,12 +7,14 @@ mod backups;
 mod deploy;
 mod inspect;
 mod migrate;
+mod status;
 mod sync;
 
 pub use backups::{Backup, Backups};
 pub use deploy::{DeployDeps, Deployer};
 pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
+pub use status::{ServiceSync, SyncStatuses};
 pub use sync::{SyncStatus, Synchronizer};
 
 use ports::{ServiceCatalog, ServiceDefinition};

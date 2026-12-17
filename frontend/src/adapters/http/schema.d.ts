@@ -200,6 +200,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether each service matches what Git asks for. */
+        get: operations["service_sync"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/prune": {
         parameters: {
             query?: never;
@@ -305,6 +322,11 @@ export interface components {
             last_updated?: string | null;
             name: string;
             status: string;
+        };
+        ServiceSyncDto: {
+            name: string;
+            /** @description `synced`, `out_of_sync`, `failed`, `progressing` or `unknown`. */
+            state: string;
         };
         StatsDto: {
             /** Format: double */
@@ -659,6 +681,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusDto"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    service_sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceSyncDto"][];
                 };
             };
             502: {

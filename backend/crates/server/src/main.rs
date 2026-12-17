@@ -18,7 +18,7 @@ use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
-    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, Synchronizer,
+    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -79,12 +79,12 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         clock: clock.clone(),
     }));
     let synchronizer = Arc::new(Synchronizer::new(
-        git,
+        git.clone(),
         catalog.clone(),
         deployer.clone(),
         notifier,
         clock.clone(),
-        store,
+        store.clone(),
     ));
     let api = router(ApiState::new(
         synchronizer.clone(),
@@ -93,6 +93,15 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             catalog.clone(),
             docker.clone(),
             secrets,
+            clock.clone(),
+        )),
+        Arc::new(SyncStatuses::new(
+            catalog.clone(),
+            docker.clone(),
+            git,
+            store.clone(),
+            store,
+            deployer.clone(),
             clock,
         )),
         Arc::new(Backups::new(catalog, docker.clone(), docker.clone())),

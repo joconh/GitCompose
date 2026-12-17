@@ -87,6 +87,8 @@ pub enum SyncState {
     OutOfSync,
     Failed,
     Progressing,
+    /// Could not be worked out, for example while the vault is unreachable.
+    Unknown,
 }
 
 impl SyncState {
@@ -96,6 +98,7 @@ impl SyncState {
             Self::OutOfSync => "out_of_sync",
             Self::Failed => "failed",
             Self::Progressing => "progressing",
+            Self::Unknown => "unknown",
         }
     }
 }

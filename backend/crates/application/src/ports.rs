@@ -32,6 +32,8 @@ pub trait GitRepository: Send + Sync {
     /// Fetches and fast-forwards. Fails rather than merging.
     async fn update(&self) -> Result<Update>;
     async fn head(&self) -> Result<Commit>;
+    /// Paths that differ between two commits, relative to the repository root.
+    async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

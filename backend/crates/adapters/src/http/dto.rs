@@ -2,7 +2,9 @@
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::ports::StatsSample;
-use git_compose_application::{Backup, ContainerView, SecretAudit, ServiceView, SyncStatus};
+use git_compose_application::{
+    Backup, ContainerView, SecretAudit, ServiceSync, ServiceView, SyncStatus,
+};
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -64,6 +66,22 @@ impl From<ServiceView> for ServiceDto {
             name: view.name,
             status: view.state.as_str().into(),
             last_updated: view.last_started.map(timestamp),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ServiceSyncDto {
+    name: String,
+    /// `synced`, `out_of_sync`, `failed`, `progressing` or `unknown`.
+    state: String,
+}
+
+impl From<ServiceSync> for ServiceSyncDto {
+    fn from(sync: ServiceSync) -> Self {
+        Self {
+            name: sync.name,
+            state: sync.state.as_str().into(),
         }
     }
 }

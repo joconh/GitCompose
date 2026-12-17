@@ -57,6 +57,13 @@ pub async fn services(State(state): State<ApiState>) -> Response<Vec<ServiceDto>
     Ok(each(state.inspector.services().await?))
 }
 
+/// Whether each service matches what Git asks for.
+#[utoipa::path(get, path = "/api/v1/sync/services",
+    responses((status = 200, body = Vec<ServiceSyncDto>), (status = 502, body = ErrorBody)))]
+pub async fn service_sync(State(state): State<ApiState>) -> Response<Vec<ServiceSyncDto>> {
+    Ok(each(state.statuses.all().await?))
+}
+
 #[utoipa::path(post, path = "/api/v1/services/{name}/deployments",
     params(("name" = String, Path)),
     responses((status = 204), (status = 404, body = ErrorBody), (status = 502, body = ErrorBody)))]
