@@ -43,8 +43,29 @@ pub const LABEL_SELF_HEAL: &str = "gitcompose.self_heal";
 /// The label that turns prune on.
 pub const LABEL_PRUNE: &str = "gitcompose.prune";
 
+/// A command to run in one service of the compose file before or after a deploy.
+pub const LABEL_PRE_DEPLOY: &str = "gitcompose.pre_deploy";
+pub const LABEL_POST_DEPLOY: &str = "gitcompose.post_deploy";
+/// Services (directories) to deploy first, separated by commas.
+pub const LABEL_AFTER: &str = "gitcompose.after";
+
+/// One entry under `services:` of a compose file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposeService {
+    pub name: String,
+    pub labels: HashMap<String, String>,
+}
+
+/// A command run in a fresh container of the named compose service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hook {
+    pub service: String,
+    /// As written; split with `order::split_command` when it runs.
+    pub command: String,
+}
+
 /// What the labels of a compose file ask of the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ServiceOptions {
     pub sync: SyncPolicy,
     /// Redeploy by itself when the service drifts from Git. Off unless asked.
@@ -52,17 +73,49 @@ pub struct ServiceOptions {
     /// Take the service down when its directory is deleted from Git. Never
     /// removes volumes. Off unless asked.
     pub prune: bool,
+    /// Run before `compose up`; a failure stops the deploy.
+    pub pre_deploy: Vec<Hook>,
+    /// Run after `compose up`; a failure fails the deploy.
+    pub post_deploy: Vec<Hook>,
+    /// Services to deploy before this one in the same sync.
+    pub after: Vec<String>,
 }
 
 impl ServiceOptions {
-    /// `services` holds the labels of each service of the compose file.
-    pub fn from_labels<'a>(services: &'a [HashMap<String, String>]) -> Self {
-        let values = |key: &'a str| services.iter().filter_map(move |s| s.get(key));
-        let on = |key: &'a str| values(key).any(|v| v.trim().eq_ignore_ascii_case("true"));
+    pub fn from_services(services: &[ComposeService]) -> Self {
+        let values = |key: &'static str| {
+            services
+                .iter()
+                .filter_map(move |s| s.labels.get(key).map(|value| (s, value)))
+        };
+        let on =
+            |key: &'static str| values(key).any(|(_, v)| v.trim().eq_ignore_ascii_case("true"));
+        let hooks = |key: &'static str| {
+            values(key)
+                .filter(|(_, command)| !command.trim().is_empty())
+                .map(|(service, command)| Hook {
+                    service: service.name.clone(),
+                    command: command.trim().to_string(),
+                })
+                .collect()
+        };
+        let mut after: Vec<String> = Vec::new();
+        for name in values(LABEL_AFTER)
+            .flat_map(|(_, v)| v.split(','))
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            if !after.iter().any(|a| a == name) {
+                after.push(name.to_string());
+            }
+        }
         Self {
-            sync: SyncPolicy::from_values(values(LABEL_SYNC).map(String::as_str)),
+            sync: SyncPolicy::from_values(values(LABEL_SYNC).map(|(_, v)| v.as_str())),
             self_heal: on(LABEL_SELF_HEAL),
             prune: on(LABEL_PRUNE),
+            pre_deploy: hooks(LABEL_PRE_DEPLOY),
+            post_deploy: hooks(LABEL_POST_DEPLOY),
+            after,
         }
     }
 }

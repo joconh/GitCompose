@@ -209,10 +209,10 @@ impl ServiceCatalog for World {
         Ok(self.with(|s| s.images.get(key).cloned()))
     }
     async fn options_in(&self, compose: &str) -> Result<ServiceOptions> {
-        Ok(self.with(|s| s.content_options.get(compose).copied().unwrap_or_default()))
+        Ok(self.with(|s| s.content_options.get(compose).cloned().unwrap_or_default()))
     }
     async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
-        Ok(self.with(|s| s.options.get(&service.name).copied().unwrap_or_default()))
+        Ok(self.with(|s| s.options.get(&service.name).cloned().unwrap_or_default()))
     }
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {
         Ok(BTreeMap::from([(
@@ -412,6 +412,23 @@ impl ComposeRunner for World {
             .map(|e| e.to_string());
         Ok(ComposeRun {
             output: self.with(|s| s.compose_output.clone()),
+            failure,
+        })
+    }
+
+    async fn run_hook(
+        &self,
+        _: &ServiceDefinition,
+        _: Option<Injection>,
+        target: &str,
+        command: &[String],
+    ) -> Result<ComposeRun> {
+        let failure = self
+            .record(format!("hook {target} {}", command.join(" ")))
+            .err()
+            .map(|e| e.to_string());
+        Ok(ComposeRun {
+            output: String::new(),
             failure,
         })
     }

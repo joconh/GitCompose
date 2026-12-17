@@ -253,6 +253,17 @@ pub trait ComposeRunner: Send + Sync {
         force_recreate: bool,
     ) -> Result<ComposeRun>;
 
+    /// Runs `command` in a fresh container of the compose service `target`,
+    /// with `injection` applied like for `up`. Containers it starts are not
+    /// kept, and the service's dependencies are not started.
+    async fn run_hook(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+        target: &str,
+        command: &[String],
+    ) -> Result<ComposeRun>;
+
     /// `docker compose down` for a project by name, which needs no compose
     /// file. It never removes volumes.
     async fn down(&self, project: &str) -> Result<ComposeRun>;

@@ -31,25 +31,28 @@ fn a_value_not_understood_holds_the_service_back() {
 mod options {
     use std::collections::HashMap;
 
-    use git_compose_domain::policy::{ServiceOptions, SyncPolicy};
+    use git_compose_domain::policy::{ComposeService, ServiceOptions, SyncPolicy};
 
-    fn labels(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+    fn labels(pairs: &[(&str, &str)]) -> ComposeService {
+        ComposeService {
+            name: "app".into(),
+            labels: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<HashMap<_, _>>(),
+        }
     }
 
     #[test]
     fn nothing_asked_means_the_defaults() {
-        let options = ServiceOptions::from_labels(&[labels(&[("traefik.enable", "true")])]);
+        let options = ServiceOptions::from_services(&[labels(&[("traefik.enable", "true")])]);
         assert_eq!(options.sync, SyncPolicy::Automatic);
         assert!(!options.self_heal);
     }
 
     #[test]
     fn labels_of_any_service_of_the_file_count() {
-        let options = ServiceOptions::from_labels(&[
+        let options = ServiceOptions::from_services(&[
             labels(&[]),
             labels(&[
                 ("gitcompose.sync", "manual"),
@@ -70,7 +73,7 @@ mod options {
             ("", false),
         ] {
             let options =
-                ServiceOptions::from_labels(&[labels(&[("gitcompose.self_heal", value)])]);
+                ServiceOptions::from_services(&[labels(&[("gitcompose.self_heal", value)])]);
             assert_eq!(options.self_heal, expected, "{value:?}");
         }
     }
@@ -80,7 +83,7 @@ mod options {
 fn prune_is_on_only_when_clearly_asked_for() {
     use std::collections::HashMap;
 
-    use git_compose_domain::policy::ServiceOptions;
+    use git_compose_domain::policy::{ComposeService, ServiceOptions};
     for (value, expected) in [
         ("true", true),
         ("TRUE", true),
@@ -88,10 +91,68 @@ fn prune_is_on_only_when_clearly_asked_for() {
         ("1", false),
     ] {
         let labels = HashMap::from([("gitcompose.prune".to_string(), value.to_string())]);
+        let service = ComposeService {
+            name: "app".into(),
+            labels,
+        };
         assert_eq!(
-            ServiceOptions::from_labels(&[labels]).prune,
+            ServiceOptions::from_services(&[service]).prune,
             expected,
             "{value:?}"
         );
+    }
+}
+
+mod hooks_and_order {
+    use std::collections::HashMap;
+
+    use git_compose_domain::policy::{ComposeService, Hook, ServiceOptions};
+
+    fn service(name: &str, pairs: &[(&str, &str)]) -> ComposeService {
+        ComposeService {
+            name: name.into(),
+            labels: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<HashMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn hooks_run_in_the_service_that_carries_the_label() {
+        let options = ServiceOptions::from_services(&[
+            service("db", &[]),
+            service(
+                "app",
+                &[
+                    ("gitcompose.pre_deploy", "php artisan down"),
+                    ("gitcompose.post_deploy", "php artisan up"),
+                ],
+            ),
+        ]);
+        assert_eq!(
+            options.pre_deploy,
+            [Hook {
+                service: "app".into(),
+                command: "php artisan down".into()
+            }]
+        );
+        assert_eq!(options.post_deploy[0].command, "php artisan up");
+    }
+
+    #[test]
+    fn a_blank_hook_is_no_hook() {
+        let options =
+            ServiceOptions::from_services(&[service("app", &[("gitcompose.pre_deploy", "  ")])]);
+        assert!(options.pre_deploy.is_empty());
+    }
+
+    #[test]
+    fn after_lists_the_services_to_deploy_first() {
+        let options = ServiceOptions::from_services(&[
+            service("web", &[("gitcompose.after", "db, cache")]),
+            service("worker", &[("gitcompose.after", "db")]),
+        ]);
+        assert_eq!(options.after, ["db", "cache"]);
     }
 }

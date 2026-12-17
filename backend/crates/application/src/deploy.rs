@@ -6,6 +6,8 @@ use chrono::{DateTime, Utc};
 use git_compose_domain::deploy::{
     DeployRecord, MAX_ATTEMPTS, MAX_OUTPUT, Outcome, Trigger, next_attempt, scrub, truncate_tail,
 };
+use git_compose_domain::order::split_command;
+use git_compose_domain::policy::Hook;
 use git_compose_domain::secrets::{externalize, find_placeholders};
 
 use crate::error::{Error, Result};
@@ -288,6 +290,15 @@ impl Deployer {
             Ok(injection) => injection,
             Err(error) => return (Err(error), String::new()),
         };
+        // Read before anything runs, so a typo costs nothing.
+        let options = self.deps.catalog.options(service).await.unwrap_or_default();
+        let (pre, post) = match (
+            commands(&options.pre_deploy),
+            commands(&options.post_deploy),
+        ) {
+            (Ok(pre), Ok(post)) => (pre, post),
+            (Err(error), _) | (_, Err(error)) => return (Err(error), String::new()),
+        };
         if let Err(error) = self.deps.migrator.recover(service).await {
             return (Err(error), String::new());
         }
@@ -304,17 +315,79 @@ impl Deployer {
             .iter()
             .flat_map(|i| i.variables.iter().map(|(_, value)| value.clone()))
             .collect();
-        match self.deps.compose.up(service, injection, recreate).await {
-            Err(error) => (Err(error), String::new()),
+        let known: Vec<&str> = secrets.iter().map(String::as_str).collect();
+
+        let mut printed = String::new();
+        if let Err(error) = self
+            .run_hooks(
+                "pre-deploy",
+                &pre,
+                service,
+                &injection,
+                &known,
+                &mut printed,
+            )
+            .await
+        {
+            return (Err(error), printed);
+        }
+        match self
+            .deps
+            .compose
+            .up(service, injection.clone(), recreate)
+            .await
+        {
+            Err(error) => return (Err(error), printed),
             Ok(run) => {
-                let known: Vec<&str> = secrets.iter().map(String::as_str).collect();
-                let printed = truncate_tail(&scrub(&run.output, &known), MAX_OUTPUT);
-                match run.failure {
-                    None => (Ok(()), printed),
-                    Some(reason) => (Err(Error::External(reason)), printed),
+                printed.push_str(&clean(&run.output, &known));
+                if let Some(reason) = run.failure {
+                    return (Err(Error::External(reason)), printed);
                 }
             }
         }
+        match self
+            .run_hooks(
+                "post-deploy",
+                &post,
+                service,
+                &injection,
+                &known,
+                &mut printed,
+            )
+            .await
+        {
+            Ok(()) => (Ok(()), printed),
+            Err(error) => (Err(error), printed),
+        }
+    }
+
+    /// Runs each hook in turn and stops at the first that fails. What they
+    /// print is added to `printed`.
+    async fn run_hooks(
+        &self,
+        stage: &str,
+        hooks: &[(String, Vec<String>)],
+        service: &ServiceDefinition,
+        injection: &Option<Injection>,
+        known: &[&str],
+        printed: &mut String,
+    ) -> Result<()> {
+        for (target, command) in hooks {
+            let run = self
+                .deps
+                .compose
+                .run_hook(service, injection.clone(), target, command)
+                .await?;
+            if !printed.is_empty() {
+                printed.push('\n');
+            }
+            printed.push_str(&format!("{stage} hook `{target}`: {}\n", command.join(" ")));
+            printed.push_str(&clean(&run.output, known));
+            if let Some(reason) = run.failure {
+                return Err(Error::External(format!("{stage} hook failed: {reason}")));
+            }
+        }
+        Ok(())
     }
 
     /// The compose file with its secrets taken out, or `None` if it has none.
@@ -361,4 +434,26 @@ impl Deployer {
             variables: resolved.variables,
         }))
     }
+}
+
+/// The hooks with their commands split into words.
+fn commands(hooks: &[Hook]) -> Result<Vec<(String, Vec<String>)>> {
+    hooks
+        .iter()
+        .map(|hook| {
+            split_command(&hook.command)
+                .map(|words| (hook.service.clone(), words))
+                .map_err(|reason| {
+                    Error::Invalid(format!(
+                        "Hook of `{}` ({}): {reason}",
+                        hook.service, hook.command
+                    ))
+                })
+        })
+        .collect()
+}
+
+/// What a command printed, without the secrets, and not too long.
+fn clean(output: &str, known: &[&str]) -> String {
+    truncate_tail(&scrub(output, known), MAX_OUTPUT)
 }

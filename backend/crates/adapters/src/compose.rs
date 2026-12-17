@@ -15,6 +15,9 @@ use tokio::process::Command;
 use crate::catalog::INJECTED_FILE;
 use crate::external;
 
+/// A hook that hangs would hold the service's deploy lock for ever.
+const HOOK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 pub struct ComposeCli {
     docker: PathBuf,
 }
@@ -139,6 +142,47 @@ impl ComposeRunner for ComposeCli {
             // part of the message, which is sent out.
             tracing::error!(service = %service.name, "docker compose failed");
         }
+        Ok(ComposeRun {
+            output: printed,
+            failure,
+        })
+    }
+
+    async fn run_hook(
+        &self,
+        service: &ServiceDefinition,
+        injection: Option<Injection>,
+        target: &str,
+        command: &[String],
+    ) -> Result<ComposeRun> {
+        let prepared = Prepared::new(service, injection.as_ref())?;
+        let mut args = vec!["run", "--rm", "--no-deps", "-T", target];
+        args.extend(command.iter().map(String::as_str));
+        let output = tokio::time::timeout(
+            HOOK_TIMEOUT,
+            self.command(&prepared, injection.as_ref(), &args).output(),
+        )
+        .await;
+        let output = match output {
+            Ok(output) => output.map_err(external)?,
+            // The command is killed when the future is dropped.
+            Err(_) => {
+                return Ok(ComposeRun {
+                    output: String::new(),
+                    failure: Some(format!(
+                        "the hook took longer than {} minutes",
+                        HOOK_TIMEOUT.as_secs() / 60
+                    )),
+                });
+            }
+        };
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let failure = (!output.status.success())
+            .then(|| format!("docker compose run failed ({})", output.status));
         Ok(ComposeRun {
             output: printed,
             failure,

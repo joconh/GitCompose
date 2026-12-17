@@ -122,3 +122,21 @@ async fn reads_the_sync_policy_from_labels_in_either_form() {
         );
     }
 }
+
+#[tokio::test]
+async fn reads_hooks_and_order_with_the_service_that_carries_them() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "web/docker-compose.yml",
+        "services:\n  db:\n    image: x\n  app:\n    image: y\n    labels:\n      gitcompose.after: \"db-stack, cache\"\n      gitcompose.pre_deploy: \"php artisan migrate --force\"\n    # the list form works too\n  worker:\n    image: z\n    labels:\n      - gitcompose.post_deploy=sh -c 'echo done'\n",
+    );
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    let options = catalog.options(&service).await.unwrap();
+    assert_eq!(options.after, ["db-stack", "cache"]);
+    assert_eq!(options.pre_deploy[0].service, "app");
+    assert_eq!(options.pre_deploy[0].command, "php artisan migrate --force");
+    assert_eq!(options.post_deploy[0].service, "worker");
+    assert_eq!(options.post_deploy[0].command, "sh -c 'echo done'");
+}

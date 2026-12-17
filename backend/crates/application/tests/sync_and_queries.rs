@@ -366,3 +366,31 @@ async fn the_status_tells_each_services_policy() {
         [("web".into(), "manual"), ("api".into(), "automatic")]
     );
 }
+
+#[tokio::test]
+async fn deploys_a_service_after_the_ones_it_names() {
+    let world = World::default();
+    // Listed alphabetically: api first, but it comes after db.
+    world.add_service("api", "a");
+    world.add_service("db", "b");
+    world.with(|s| {
+        s.options.entry("api".into()).or_default().after = vec!["db".into()];
+        s.changed_files = vec!["api/f".into(), "db/f".into()];
+    });
+    world.synchronizer().run().await.unwrap();
+    assert!(world.position("up db") < world.position("up api"));
+}
+
+#[tokio::test]
+async fn a_failing_dependency_does_not_stop_the_others() {
+    let world = World::default();
+    world.add_service("api", "a");
+    world.add_service("db", "b");
+    world.with(|s| {
+        s.options.entry("api".into()).or_default().after = vec!["db".into()];
+        s.changed_files = vec!["api/f".into(), "db/f".into()];
+        s.failing.push("up db".into());
+    });
+    world.synchronizer().run().await.unwrap();
+    assert!(world.happened("up api"));
+}
