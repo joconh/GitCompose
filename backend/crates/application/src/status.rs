@@ -66,15 +66,31 @@ impl SyncStatuses {
     }
 
     pub async fn all(&self) -> Result<Vec<ServiceSync>> {
-        let head = self.git.head().await?.hash;
-        let mut statuses = Vec::new();
-        for service in self.catalog.list().await? {
-            let state = match self.state_of(&service, &head).await {
-                Ok(state) => state,
+        let services = self.catalog.list().await?;
+        // Before the first clone there is no commit, and no service either.
+        // If the commit cannot be read with services present, none can be judged.
+        let head = if services.is_empty() {
+            None
+        } else {
+            match self.git.head().await {
+                Ok(commit) => Some(commit.hash),
                 Err(error) => {
-                    tracing::warn!(service = %service.name, %error, "cannot work out the sync state");
-                    SyncState::Unknown
+                    tracing::warn!(%error, "cannot read the current commit");
+                    None
                 }
+            }
+        };
+        let mut statuses = Vec::new();
+        for service in services {
+            let state = match &head {
+                None => SyncState::Unknown,
+                Some(head) => match self.state_of(&service, head).await {
+                    Ok(state) => state,
+                    Err(error) => {
+                        tracing::warn!(service = %service.name, %error, "cannot work out the sync state");
+                        SyncState::Unknown
+                    }
+                },
             };
             statuses.push(ServiceSync {
                 name: service.name,
