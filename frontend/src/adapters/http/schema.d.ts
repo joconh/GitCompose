@@ -404,6 +404,8 @@ export interface components {
         };
         ServiceSyncDto: {
             name: string;
+            /** @description `automatic` or `manual`. */
+            policy: string;
             /** @description `synced`, `out_of_sync`, `failed`, `progressing` or `unknown`. */
             state: string;
         };

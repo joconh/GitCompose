@@ -61,3 +61,26 @@ already pulled is not retried.
 
 Deleting the directory does **not** stop its containers. Remove them on the
 server, for example with `docker compose -p my-app down`.
+
+## Hold a service back: manual sync
+
+By default a service is redeployed when its files change in Git. To deploy it
+only when you ask, add a label to any service of its compose file, like the
+other `gitcompose.*` labels:
+
+```yaml
+services:
+  app:
+    image: myapp:1
+    labels:
+      gitcompose.sync: manual   # or "automatic", the default
+```
+
+- A change in Git then shows the service as **Out of sync**, and nothing is
+  deployed. The service card and its page carry a **Manual** badge.
+- Press **Redeploy** on the service to deploy what Git has now. **Force Sync**
+  and the webhook only pull and then follow the label, so they hold it back too.
+- The project is deployed as a whole, so one `manual` anywhere in the file makes
+  the whole service manual.
+- A value that is not `automatic` or `manual` counts as `manual`, so a typo
+  never deploys something you meant to hold back.

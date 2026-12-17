@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { deployAndRefresh, syncAndRefresh } from '../../application/useCases'
 import type { Service } from '../../domain/service'
-import type { SyncState } from '../../domain/sync'
+import type { ServiceSync } from '../../domain/sync'
 import type { SystemStatus } from '../../domain/system'
 import { useGateways } from '../gateways'
 import { useNotificationStore } from './notifications'
@@ -17,7 +17,7 @@ export const useStatusStore = defineStore('status', () => {
   })
   const services = ref<Service[]>([])
   const syncing = ref(false)
-  const syncStates = ref<Record<string, SyncState>>({})
+  const syncStates = ref<Record<string, ServiceSync>>({})
 
   async function fetchStatus() {
     try {

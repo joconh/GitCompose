@@ -212,7 +212,10 @@ async fn serves_status_services_and_inspection() {
     );
     let (_, sync) = get(&app, &cookie, "/api/v1/sync/services").await;
     // This service's secret is not in the vault, so its hashes cannot be worked out.
-    assert_eq!(sync, json!([{ "name": "web", "state": "unknown" }]));
+    assert_eq!(
+        sync,
+        json!([{ "name": "web", "state": "unknown", "policy": "automatic" }])
+    );
     let (_, deploys) = get(&app, &cookie, "/api/v1/services/web/deploys").await;
     assert_eq!(deploys, json!([]));
     let (_, diff) = get(&app, &cookie, "/api/v1/services/web/diff").await;

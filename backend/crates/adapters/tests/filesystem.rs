@@ -79,3 +79,46 @@ async fn shows_only_viewable_files_inside_the_service() {
     let names: Vec<_> = files.keys().map(String::as_str).collect();
     assert_eq!(names, [".env", "conf/nginx.conf", "docker-compose.yml"]);
 }
+
+#[tokio::test]
+async fn reads_the_sync_policy_from_labels_in_either_form() {
+    use git_compose_domain::policy::SyncPolicy::{Automatic, Manual};
+    let cases = [
+        ("services:\n  a:\n    image: x\n", Automatic),
+        (
+            "services:\n  a:\n    labels:\n      gitcompose.sync: manual\n",
+            Manual,
+        ),
+        (
+            "services:\n  a:\n    labels:\n      - traefik.enable=true\n      - gitcompose.sync=manual\n",
+            Manual,
+        ),
+        (
+            "services:\n  a:\n    labels:\n      gitcompose.sync: automatic\n",
+            Automatic,
+        ),
+        (
+            "services:\n  a:\n    labels:\n      gitcompose.sync: manul\n",
+            Manual,
+        ),
+        (
+            "services:\n  a:\n    labels:\n      gitcompose.sync: true\n",
+            Manual,
+        ),
+        (
+            "services:\n  a:\n    image: x\n  b:\n    labels: [\"gitcompose.sync=manual\"]\n",
+            Manual,
+        ),
+    ];
+    for (compose, expected) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "web/docker-compose.yml", compose);
+        let catalog = FileCatalog::new(dir.path());
+        let service = catalog.list().await.unwrap().remove(0);
+        assert_eq!(
+            catalog.sync_policy(&service).await.unwrap(),
+            expected,
+            "{compose}"
+        );
+    }
+}

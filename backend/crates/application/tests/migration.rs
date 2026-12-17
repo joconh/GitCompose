@@ -140,7 +140,7 @@ async fn an_unsupported_driver_blocks_the_deploy() {
     world.with(|s| {
         s.containers[0]
             .labels
-            .insert("gitops.migration.driver".into(), "mysql".into());
+            .insert("gitcompose.migration.driver".into(), "mysql".into());
     });
     assert!(world.deployer().deploy("db").await.is_err());
     assert!(!world.happened("up "));

@@ -38,9 +38,9 @@ fn compose_file(root: &Path, version: u32, dump_user: &str) {
       POSTGRES_PASSWORD: "a=b c"
       POSTGRES_DB: appdb
     labels:
-      gitops.migration.enabled: "true"
-      gitops.migration.driver: postgres
-      gitops.migration.user: {dump_user}
+      gitcompose.migration.enabled: "true"
+      gitcompose.migration.driver: postgres
+      gitcompose.migration.user: {dump_user}
     volumes:
       - {}:/var/lib/postgresql/data
 "#,
@@ -170,7 +170,7 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
     wait_ready().await;
     sql("create table items as select generate_series(1, 5000) as id");
     sql("create role reader");
-    let label = format!("gitops.depends_on={DATABASE}");
+    let label = format!("gitcompose.depends_on={DATABASE}");
     docker(&["rm", "-f", DEPENDENT]);
     assert!(
         docker(&[

@@ -28,7 +28,8 @@ const selectedContainer = ref('')
 const isDeploying = ref(false)
 
 const service = computed(() => store.services.find((s) => s.name === serviceName))
-const sync = computed(() => store.syncStates[serviceName])
+const sync = computed(() => store.syncStates[serviceName]?.state)
+const isManual = computed(() => store.syncStates[serviceName]?.policy === 'manual')
 const tabs = computed(() => detailTabs(containers.value))
 
 const fetchContainers = async () => {
@@ -81,6 +82,14 @@ usePolling(() => {
           :class="`px-2 py-0.5 border rounded text-xs flex-shrink-0 whitespace-nowrap ${syncClass(sync)}`"
         >
           {{ syncLabel(sync) }}
+        </span>
+        <span
+          v-if="isManual"
+          data-testid="sync-policy"
+          title="Changes in Git are not deployed until you deploy"
+          class="px-2 py-0.5 border border-gray-600 text-gray-400 rounded text-xs flex-shrink-0 whitespace-nowrap"
+        >
+          Manual
         </span>
       </div>
       <button 

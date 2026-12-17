@@ -59,7 +59,7 @@ describe('ServiceCard sync state', () => {
     ['progressing', 'Progressing', 'text-blue-300'],
   ])('shows %s', async (state, label, colour) => {
     const fakes = fakeGateways()
-    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': state })
+    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state, policy: 'automatic' } })
     const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
     const store = (await import('../stores/status')).useStatusStore()
     await store.fetchSyncStates()
@@ -67,5 +67,18 @@ describe('ServiceCard sync state', () => {
     const badge = wrapper.find('[data-testid="sync-state"]')
     expect(badge.text()).toBe(label)
     expect(badge.classes()).toContain(colour)
+  })
+
+  it.each([
+    ['manual', true],
+    ['automatic', false],
+  ])('shows the policy badge only for a manual service (%s)', async (policy, shown) => {
+    const fakes = fakeGateways()
+    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state: 'synced', policy } })
+    const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
+    const store = (await import('../stores/status')).useStatusStore()
+    await store.fetchSyncStates()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="sync-policy"]').exists()).toBe(shown)
   })
 })

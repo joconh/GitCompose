@@ -5,14 +5,14 @@ import type { Container, ContainerAction } from '../domain/container'
 import type { SecretAudit } from '../domain/secret'
 import type { Service } from '../domain/service'
 import type { ContainerStats } from '../domain/stats'
-import type { SyncState } from '../domain/sync'
+import type { ServiceSync } from '../domain/sync'
 import type { DiskUsage, PruneReport, SystemStatus } from '../domain/system'
 
 export interface ServiceGateway {
   getStatus(): Promise<SystemStatus>
   listServices(): Promise<Service[]>
   /** By service name. Slower than the list, so it is fetched on its own. */
-  listSyncStates(): Promise<Record<string, SyncState>>
+  listSyncStates(): Promise<Record<string, ServiceSync>>
   sync(): Promise<void>
   deploy(name: string): Promise<void>
 }

@@ -76,6 +76,8 @@ pub struct ServiceSyncDto {
     name: String,
     /// `synced`, `out_of_sync`, `failed`, `progressing` or `unknown`.
     state: String,
+    /// `automatic` or `manual`.
+    policy: String,
 }
 
 impl From<ServiceSync> for ServiceSyncDto {
@@ -83,6 +85,7 @@ impl From<ServiceSync> for ServiceSyncDto {
         Self {
             name: sync.name,
             state: sync.state.as_str().into(),
+            policy: sync.policy.as_str().into(),
         }
     }
 }

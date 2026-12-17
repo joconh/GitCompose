@@ -7,6 +7,7 @@ pub mod deploy;
 pub mod diff;
 pub mod files;
 pub mod migration;
+pub mod policy;
 pub mod secrets;
 pub mod service;
 pub mod stats;
