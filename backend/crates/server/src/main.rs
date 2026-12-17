@@ -88,7 +88,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         clock.clone(),
         store.clone(),
     ));
-    let api = router(ApiState::new(
+    let mut state = ApiState::new(
         synchronizer.clone(),
         deployer.clone(),
         Arc::new(Inspector::new(
@@ -120,7 +120,12 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             secure_cookie: config.secure_cookie,
             failure_delay: Duration::from_secs(1),
         },
-    ));
+    );
+    if let Some(secret) = &config.webhook_secret {
+        state = state.with_webhook(secret);
+        tracing::info!("the push webhook is on at /api/v1/webhook");
+    }
+    let api = router(state);
     // Unknown paths get the dashboard, which routes them itself.
     let index = ServeFile::new(config.static_dir.join("index.html"));
     let dashboard = ServeDir::new(&config.static_dir).fallback(index);

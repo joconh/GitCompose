@@ -434,3 +434,182 @@ fn describes_itself() {
         assert!(paths.contains_key(path), "{path}");
     }
 }
+
+mod webhook {
+    use super::*;
+    use git_compose_adapters::http::sign;
+
+    const SECRET: &str = "0123456789abcdef";
+
+    type Case<'a> = (Vec<(&'a str, &'a str)>, &'a [u8]);
+    const PUSH: &[u8] = br#"{"ref":"refs/heads/main"}"#;
+
+    fn with_secret(world: &World) -> Router {
+        let deployer = world.deployer();
+        router(
+            ApiState::new(
+                Arc::new(world.synchronizer()),
+                deployer.clone(),
+                Arc::new(world.inspector()),
+                Arc::new(world.statuses_for(deployer.clone())),
+                Arc::new(world.deploy_log()),
+                Arc::new(world.backups()),
+                world.arc(),
+                world.arc(),
+                world.arc(),
+                AuthConfig {
+                    admin_token: TOKEN.into(),
+                    secure_cookie: false,
+                    failure_delay: Duration::ZERO,
+                },
+            )
+            .with_webhook(SECRET),
+        )
+    }
+
+    fn hook(headers: &[(&str, &str)], body: &[u8]) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/webhook");
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        builder.body(Body::from(body.to_vec())).unwrap()
+    }
+
+    async fn status(app: &Router, request: Request<Body>) -> StatusCode {
+        app.clone().oneshot(request).await.unwrap().status()
+    }
+
+    /// The sync runs after the answer, so give it a moment.
+    async fn synced(world: &World) -> bool {
+        for _ in 0..100 {
+            if world.happened("git update") {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        false
+    }
+
+    #[test]
+    fn signs_like_the_git_hosts_do() {
+        // Computed independently with Python's hmac module.
+        assert_eq!(
+            sign(SECRET, PUSH),
+            "sha256=859e2d6e16fe88dfaf072a7d84e0b2fb5fa89437a89516f3ab66de68497d080e"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_signed_push_starts_a_sync_without_a_session() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let signature = sign(SECRET, PUSH);
+        let request = hook(
+            &[
+                ("x-hub-signature-256", &signature),
+                ("x-github-event", "push"),
+            ],
+            PUSH,
+        );
+        assert_eq!(status(&app, request).await, StatusCode::ACCEPTED);
+        assert!(synced(&world).await);
+    }
+
+    #[tokio::test]
+    async fn gitea_may_send_the_bare_hex_in_its_own_header() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let signature = sign(SECRET, PUSH);
+        let bare = signature.strip_prefix("sha256=").unwrap();
+        let request = hook(
+            &[("x-gitea-signature", bare), ("x-gitea-event", "push")],
+            PUSH,
+        );
+        assert_eq!(status(&app, request).await, StatusCode::ACCEPTED);
+        assert!(synced(&world).await);
+    }
+
+    #[tokio::test]
+    async fn anything_not_signed_with_the_secret_is_refused_and_syncs_nothing() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let good = sign(SECRET, PUSH);
+        let other = sign("another-secret-value", PUSH);
+        let sha1 = good.replace("sha256=", "sha1=");
+        let cases: Vec<Case> = vec![
+            (vec![], PUSH),
+            (vec![("x-hub-signature-256", &other)], PUSH),
+            (vec![("x-hub-signature-256", &good)], br#"{"ref":"x"}"#),
+            (vec![("x-hub-signature-256", "sha256=zz")], PUSH),
+            (vec![("x-hub-signature-256", "sha256=")], PUSH),
+            (vec![("x-hub-signature-256", "")], PUSH),
+            (vec![("x-hub-signature-256", &sha1)], PUSH),
+            (vec![("x-hub-signature-256", "sha256=abc")], PUSH),
+        ];
+        for (headers, body) in cases {
+            assert_eq!(
+                status(&app, hook(&headers, body)).await,
+                StatusCode::UNAUTHORIZED,
+                "{headers:?}"
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!world.happened("git update"));
+    }
+
+    #[tokio::test]
+    async fn a_ping_or_another_event_is_answered_without_a_sync() {
+        let world = World::default();
+        let app = with_secret(&world);
+        for event in ["ping", "issues"] {
+            let signature = sign(SECRET, PUSH);
+            let request = hook(
+                &[
+                    ("x-hub-signature-256", &signature),
+                    ("x-github-event", event),
+                ],
+                PUSH,
+            );
+            assert_eq!(status(&app, request).await, StatusCode::OK, "{event}");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!world.happened("git update"));
+    }
+
+    #[tokio::test]
+    async fn there_is_no_webhook_without_a_secret() {
+        let world = World::default();
+        let app = app(&world);
+        let signature = sign(SECRET, PUSH);
+        let request = hook(&[("x-hub-signature-256", &signature)], PUSH);
+        assert_eq!(status(&app, request).await, StatusCode::NOT_FOUND);
+        assert!(!world.happened("git update"));
+    }
+
+    #[tokio::test]
+    async fn a_body_over_a_mebibyte_is_refused() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let body = vec![b'x'; 1024 * 1024 + 1];
+        let signature = sign(SECRET, &body);
+        let request = hook(&[("x-hub-signature-256", &signature)], &body);
+        assert_eq!(status(&app, request).await, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(!world.happened("git update"));
+    }
+
+    #[tokio::test]
+    async fn the_webhook_does_not_open_the_rest_of_the_api() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let signature = sign(SECRET, PUSH);
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/v1/services")
+            .header("x-hub-signature-256", signature)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(&app, request).await, StatusCode::UNAUTHORIZED);
+    }
+}

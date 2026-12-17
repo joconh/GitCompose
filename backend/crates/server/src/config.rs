@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use git_compose_adapters::bitwarden::BitwardenConfig;
+use git_compose_adapters::http::MIN_SECRET;
 
 pub struct Config {
     pub repo_url: Option<String>,
@@ -17,6 +18,8 @@ pub struct Config {
     pub telegram_token: Option<String>,
     pub telegram_chat: Option<String>,
     pub admin_token: String,
+    /// Turns on the push webhook; it is off without one.
+    pub webhook_secret: Option<String>,
     pub secure_cookie: bool,
     pub port: u16,
     pub static_dir: PathBuf,
@@ -35,6 +38,14 @@ impl Config {
                 .filter(|n| *n > 0)
                 .ok_or_else(|| format!("{name} must be a positive number")),
         };
+        let webhook_secret = get("WEBHOOK_SECRET");
+        if let Some(secret) = &webhook_secret
+            && secret.len() < MIN_SECRET
+        {
+            return Err(format!(
+                "WEBHOOK_SECRET must have at least {MIN_SECRET} characters. Try: openssl rand -hex 32"
+            ));
+        }
         let work_dir = get("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from);
         Ok(Self {
             repo_url: get("GIT_REPO_URL"),
@@ -59,6 +70,7 @@ impl Config {
             telegram_chat: get("TELEGRAM_CHAT_ID"),
             admin_token: get("ADMIN_TOKEN")
                 .ok_or("ADMIN_TOKEN is required: it protects the dashboard and API")?,
+            webhook_secret,
             secure_cookie: flag("COOKIE_SECURE"),
             port: u16::try_from(number("PORT", 8000)?).map_err(|_| "PORT must be below 65536")?,
             static_dir: get("STATIC_DIR").map_or_else(|| "static".into(), PathBuf::from),
@@ -133,6 +145,22 @@ mod tests {
         assert_eq!(moved.state_dir, PathBuf::from("/w/.git-compose"));
         let set = read(&[("ADMIN_TOKEN", "t"), ("STATE_DIR", "/s")]).unwrap();
         assert_eq!(set.state_dir, PathBuf::from("/s"));
+    }
+
+    #[test]
+    fn the_webhook_is_off_without_a_secret_and_needs_a_long_one() {
+        assert_eq!(read(&[("ADMIN_TOKEN", "t")]).unwrap().webhook_secret, None);
+        assert_eq!(
+            read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", " ")])
+                .unwrap()
+                .webhook_secret,
+            None
+        );
+        let secret = "0123456789abcdef";
+        let on = read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", secret)]).unwrap();
+        assert_eq!(on.webhook_secret.as_deref(), Some(secret));
+        let weak = read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", "short")]);
+        assert!(weak.err().unwrap().contains("WEBHOOK_SECRET"));
     }
 
     #[test]
