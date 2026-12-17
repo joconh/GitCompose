@@ -62,7 +62,32 @@ export const useStatusStore = defineStore('status', () => {
     }
   }
 
+  async function rollback(name: string, commit: string): Promise<boolean> {
+    try {
+      await gateway.rollback(name, commit)
+      return true
+    } catch (error) {
+      console.error(error)
+      notifications.error(`Rollback failed: ${reason(error)}`)
+      return false
+    } finally {
+      void fetchSyncStates()
+    }
+  }
+
+  async function resume(name: string) {
+    try {
+      await gateway.resume(name)
+    } catch (error) {
+      console.error(error)
+      notifications.error(`Resume failed: ${reason(error)}`)
+    } finally {
+      void fetchSyncStates()
+    }
+  }
+
   return {
     system, services, syncing, syncStates, fetchStatus, fetchServices, fetchSyncStates, triggerSync, deploy,
+    rollback, resume,
   }
 })

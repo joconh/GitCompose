@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatDateTime } from '../../domain/format'
 import type { Service } from '../../domain/service'
+import { shortCommit } from '../../domain/deploy'
 import { syncLabel } from '../../domain/sync'
 import { badgeClass, cardClass, syncClass } from '../statusStyles'
 import { useStatusStore } from '../stores/status'
@@ -16,6 +17,7 @@ const isDeploying = ref(false)
 const statusClass = computed(() =>
   isDeploying.value ? 'border-blue-500/50 animate-pulse' : cardClass(props.service.status))
 const sync = computed(() => store.syncStates[props.service.name]?.state)
+const pausedAt = computed(() => store.syncStates[props.service.name]?.pausedAt ?? null)
 const isManual = computed(() => store.syncStates[props.service.name]?.policy === 'manual')
 const lastDeployed = computed(() => formatDateTime(props.service.lastUpdated, 'short', 'Unknown'))
 
@@ -52,6 +54,14 @@ const goToDetail = () => router.push(`/service/${props.service.name}`)
         :class="['text-xs px-2 py-0.5 rounded font-semibold border', syncClass(sync)]"
       >
         {{ syncLabel(sync) }}
+      </span>
+      <span
+        v-if="pausedAt"
+        data-testid="paused"
+        title="Rolled back: nothing deploys it until you resume"
+        class="ml-2 text-xs px-2 py-0.5 rounded border border-yellow-700 text-yellow-300"
+      >
+        Paused at {{ shortCommit(pausedAt) }}
       </span>
       <span
         v-if="isManual"

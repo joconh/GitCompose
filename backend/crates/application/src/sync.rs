@@ -27,6 +27,7 @@ pub struct Synchronizer {
     notifier: Arc<dyn Notifier>,
     clock: Arc<dyn Clock>,
     retries: Arc<dyn RetryQueue>,
+    pauses: Arc<dyn Pauses>,
     status: RwLock<SyncStatus>,
     running: Mutex<()>,
 }
@@ -39,6 +40,7 @@ impl Synchronizer {
         notifier: Arc<dyn Notifier>,
         clock: Arc<dyn Clock>,
         retries: Arc<dyn RetryQueue>,
+        pauses: Arc<dyn Pauses>,
     ) -> Self {
         Self {
             git,
@@ -47,6 +49,7 @@ impl Synchronizer {
             notifier,
             clock,
             retries,
+            pauses,
             status: RwLock::default(),
             running: Mutex::default(),
         }
@@ -80,6 +83,11 @@ impl Synchronizer {
     pub async fn retry_due(&self) -> Result<()> {
         let _guard = self.running.lock().await;
         for retry in self.retries.due(self.clock.now()).await? {
+            // A deploy now would put what Git has now over the rollback.
+            if self.pauses.get(&retry.service).await?.is_some() {
+                self.retries.clear(&retry.service).await?;
+                continue;
+            }
             match self
                 .deployer
                 .deploy_as(&retry.service, Trigger::Retry)
@@ -139,6 +147,10 @@ impl Synchronizer {
             let Some(service) = services.iter().find(|s| s.name == name) else {
                 continue;
             };
+            if self.pauses.get(name).await?.is_some() {
+                tracing::info!(service = name, "changed in Git, held back: paused");
+                continue;
+            }
             // A compose file that cannot be read is left to the deploy to report.
             let policy = self.catalog.options(service).await.unwrap_or_default().sync;
             if policy == SyncPolicy::Manual {

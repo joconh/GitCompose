@@ -9,7 +9,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{
-    DeployHistory, DeployedCompose, DeployedComposes, PendingRetry, RetryQueue, UserStops,
+    DeployHistory, DeployedCompose, DeployedComposes, Pause, Pauses, PendingRetry, RetryQueue,
+    UserStops,
 };
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use rusqlite::types::Type;
@@ -54,6 +55,13 @@ const MIGRATIONS: &[&str] = &[
     "
     CREATE TABLE user_stops (
         container_id TEXT PRIMARY KEY
+    );
+",
+    "
+    CREATE TABLE pauses (
+        service     TEXT PRIMARY KEY,
+        commit_hash TEXT NOT NULL,
+        since       TEXT NOT NULL
     );
 ",
 ];
@@ -373,6 +381,53 @@ impl UserStops for SqliteStore {
             statement
                 .query_map([], |row| row.get(0))?
                 .collect::<std::result::Result<_, _>>()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl Pauses for SqliteStore {
+    async fn pause(&self, pause: &Pause) -> Result<()> {
+        let pause = pause.clone();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO pauses (service, commit_hash, since) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (service) DO UPDATE SET commit_hash = ?2, since = ?3",
+                    params![pause.service, pause.commit, text(pause.since)],
+                )
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn resume(&self, service: &str) -> Result<()> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            connection
+                .execute("DELETE FROM pauses WHERE service = ?1", params![service])
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn get(&self, service: &str) -> Result<Option<Pause>> {
+        let service = service.to_string();
+        self.with(move |connection| {
+            let mut statement = connection
+                .prepare("SELECT service, commit_hash, since FROM pauses WHERE service = ?1")?;
+            let mut rows = statement.query_map(params![service], |row| {
+                let since: String = row.get(2)?;
+                Ok(Pause {
+                    service: row.get(0)?,
+                    commit: row.get(1)?,
+                    since: since.parse().map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(e))
+                    })?,
+                })
+            })?;
+            rows.next().transpose()
         })
         .await
     }

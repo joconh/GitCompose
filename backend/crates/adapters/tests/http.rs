@@ -29,6 +29,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
         Arc::new(world.statuses_for(deployer.clone())),
         Arc::new(world.deploy_log()),
         Arc::new(world.backups()),
+        Arc::new(world.rollbacks()),
         Arc::new(world.operator()),
         world.arc(),
         world.arc(),
@@ -214,7 +215,7 @@ async fn serves_status_services_and_inspection() {
     // This service's secret is not in the vault, so its hashes cannot be worked out.
     assert_eq!(
         sync,
-        json!([{ "name": "web", "state": "unknown", "policy": "automatic" }])
+        json!([{ "name": "web", "state": "unknown", "policy": "automatic", "paused_at": null }])
     );
     let (_, deploys) = get(&app, &cookie, "/api/v1/services/web/deploys").await;
     assert_eq!(deploys, json!([]));
@@ -457,6 +458,7 @@ mod webhook {
                 Arc::new(world.statuses_for(deployer.clone())),
                 Arc::new(world.deploy_log()),
                 Arc::new(world.backups()),
+                Arc::new(world.rollbacks()),
                 Arc::new(world.operator()),
                 world.arc(),
                 world.arc(),
@@ -615,4 +617,45 @@ mod webhook {
             .unwrap();
         assert_eq!(status(&app, request).await, StatusCode::UNAUTHORIZED);
     }
+}
+
+#[tokio::test]
+async fn rolls_a_service_back_and_resumes_it() {
+    use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
+    let world = World::default();
+    world.add_service("web", "services: {}");
+    let at = "2026-03-10T09:00:00Z".parse().unwrap();
+    world.with(|s| {
+        s.records.push(DeployRecord {
+            service: "web".into(),
+            commit: "c1".into(),
+            trigger: Trigger::Sync,
+            started_at: at,
+            finished_at: at,
+            outcome: Outcome::Succeeded,
+            output: String::new(),
+        })
+    });
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let rollback = |commit: &str| {
+        request(
+            Method::POST,
+            "/api/v1/services/web/rollback",
+            Some(&cookie),
+            Some(json!({ "commit": commit })),
+        )
+    };
+    let (status, _) = send(&app, rollback("never-deployed")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = send(&app, rollback("c1")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, sync) = get(&app, &cookie, "/api/v1/sync/services").await;
+    assert_eq!(sync[0]["paused_at"], "c1");
+    let (status, _) = post(&app, &cookie, "/api/v1/services/web/resume").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, sync) = get(&app, &cookie, "/api/v1/sync/services").await;
+    assert_eq!(sync[0]["paused_at"], serde_json::Value::Null);
+    let (status, _) = post(&app, &cookie, "/api/v1/services/nope/resume").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

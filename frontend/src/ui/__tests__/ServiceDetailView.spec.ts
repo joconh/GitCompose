@@ -121,4 +121,23 @@ describe('ServiceDetailView', () => {
     expect(subscription.close).toHaveBeenCalled()
     expect(terminal.dispose).toHaveBeenCalled()
   })
+
+  it('shows where a paused service is held and resumes it', async () => {
+    const fakes = fakeGateways()
+    fakes.gateways.services.listSyncStates.mockResolvedValue({
+      web: { state: 'out_of_sync', policy: 'automatic', pausedAt: 'abcdef1234567890' },
+    })
+    const { wrapper, gateways } = await render(ServiceDetailView, { path, fakes })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="paused"]').text()).toBe('Paused at abcdef1')
+    await button(wrapper, 'Resume').trigger('click')
+    await flushPromises()
+    expect(gateways.services.resume).toHaveBeenCalledWith('web')
+  })
+
+  it('has no Resume button when the service is not paused', async () => {
+    const { wrapper } = await render(ServiceDetailView, { path })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Resume')
+  })
 })

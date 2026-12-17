@@ -254,3 +254,63 @@ async fn an_empty_repository_beside_existing_files_is_not_kept_half_cloned() {
     assert!(!work.join(".clone-in-progress").exists());
     assert!(work.join(".git-compose").exists());
 }
+
+#[tokio::test]
+async fn exports_a_directory_as_it_was_at_a_commit() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    commit(&f.author, "web/nginx/site.conf", "old-conf", "second");
+    commit(&f.author, "other/docker-compose.yml", "other", "third");
+    let old = f
+        .author
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .id()
+        .to_string();
+    commit(&f.author, "web/docker-compose.yml", "v2", "fourth");
+    commit(&f.author, "web/nginx/site.conf", "new-conf", "fifth");
+    push(&f.author);
+    f.agent.update().await.unwrap();
+
+    let dest = f.root.path().join("snap/web");
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(dest.join("stale.txt"), "left over").unwrap();
+    f.agent
+        .export(&old, "web", dest.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(dest.join("docker-compose.yml")).unwrap(),
+        "v1"
+    );
+    assert_eq!(
+        fs::read_to_string(dest.join("nginx/site.conf")).unwrap(),
+        "old-conf"
+    );
+    assert!(
+        !dest.join("stale.txt").exists(),
+        "the old contents are replaced"
+    );
+    assert!(!dest.join("other").exists());
+}
+
+#[tokio::test]
+async fn exporting_an_unknown_commit_or_directory_is_an_error_and_leaves_dest_alone() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    let head = f.agent.head().await.unwrap().hash;
+    let dest = f.root.path().join("snap/web");
+    fs::create_dir_all(&dest).unwrap();
+    fs::write(dest.join("keep.txt"), "kept").unwrap();
+    let dest_str = dest.to_str().unwrap();
+    assert!(
+        f.agent
+            .export("0123456789abcdef0123456789abcdef01234567", "web", dest_str)
+            .await
+            .is_err()
+    );
+    assert!(f.agent.export(&head, "missing", dest_str).await.is_err());
+    assert_eq!(fs::read_to_string(dest.join("keep.txt")).unwrap(), "kept");
+}

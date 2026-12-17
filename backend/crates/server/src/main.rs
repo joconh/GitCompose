@@ -19,7 +19,7 @@ use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
     Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, Pruner, SyncStatuses, Synchronizer,
+    Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -90,11 +90,13 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         notifier.clone(),
         clock.clone(),
         store.clone(),
+        store.clone(),
     ));
     let statuses = Arc::new(SyncStatuses::new(
         catalog.clone(),
         docker.clone(),
         git.clone(),
+        store.clone(),
         store.clone(),
         store.clone(),
         deployer.clone(),
@@ -131,7 +133,20 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             store.clone(),
             store.clone(),
         )),
-        Arc::new(Backups::new(catalog, docker.clone(), docker.clone())),
+        Arc::new(Backups::new(
+            catalog.clone(),
+            docker.clone(),
+            docker.clone(),
+        )),
+        Arc::new(Rollbacks::new(
+            git.clone(),
+            catalog,
+            store.clone(),
+            store.clone(),
+            deployer.clone(),
+            clock,
+            config.state_dir.join("rollback").to_string_lossy(),
+        )),
         Arc::new(ContainerOperator::new(docker.clone(), store.clone())),
         docker.clone(),
         docker,

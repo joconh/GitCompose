@@ -1,4 +1,4 @@
-export type DeployTrigger = 'sync' | 'manual' | 'retry' | 'heal'
+export type DeployTrigger = 'sync' | 'manual' | 'retry' | 'heal' | 'rollback'
 export type DeployOutcome = 'succeeded' | 'failed' | 'skipped'
 
 export interface Deploy {

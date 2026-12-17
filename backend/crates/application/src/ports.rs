@@ -35,6 +35,25 @@ pub trait GitRepository: Send + Sync {
     async fn head(&self) -> Result<Commit>;
     /// Paths that differ between two commits, relative to the repository root.
     async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>>;
+    /// Writes the files of `directory` as they were at `commit` into `dest`,
+    /// replacing what is there.
+    async fn export(&self, commit: &str, directory: &str, dest: &str) -> Result<()>;
+}
+
+/// A service held at an earlier commit: nothing deploys it by itself until it
+/// is resumed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pause {
+    pub service: String,
+    pub commit: String,
+    pub since: DateTime<Utc>,
+}
+
+#[async_trait]
+pub trait Pauses: Send + Sync {
+    async fn pause(&self, pause: &Pause) -> Result<()>;
+    async fn resume(&self, service: &str) -> Result<()>;
+    async fn get(&self, service: &str) -> Result<Option<Pause>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

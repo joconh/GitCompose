@@ -78,6 +78,14 @@ pub struct ServiceSyncDto {
     state: String,
     /// `automatic` or `manual`.
     policy: String,
+    /// The commit the service is paused at after a rollback, if it is.
+    paused_at: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct RollbackRequest {
+    /// A commit the service was successfully deployed at.
+    pub commit: String,
 }
 
 impl From<ServiceSync> for ServiceSyncDto {
@@ -86,6 +94,7 @@ impl From<ServiceSync> for ServiceSyncDto {
             name: sync.name,
             state: sync.state.as_str().into(),
             policy: sync.policy.as_str().into(),
+            paused_at: sync.paused,
         }
     }
 }

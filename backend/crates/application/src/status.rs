@@ -24,6 +24,8 @@ pub struct ServiceSync {
     pub name: String,
     pub state: SyncState,
     pub policy: SyncPolicy,
+    /// The commit it is paused at after a rollback.
+    pub paused: Option<String>,
 }
 
 struct Remembered {
@@ -39,6 +41,7 @@ pub struct SyncStatuses {
     git: Arc<dyn GitRepository>,
     history: Arc<dyn DeployHistory>,
     retries: Arc<dyn RetryQueue>,
+    pauses: Arc<dyn Pauses>,
     deployer: Arc<Deployer>,
     clock: Arc<dyn Clock>,
     /// `docker compose config` and the vault are slow, so the answer is kept.
@@ -46,12 +49,14 @@ pub struct SyncStatuses {
 }
 
 impl SyncStatuses {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         catalog: Arc<dyn ServiceCatalog>,
         containers: Arc<dyn ContainerQuery>,
         git: Arc<dyn GitRepository>,
         history: Arc<dyn DeployHistory>,
         retries: Arc<dyn RetryQueue>,
+        pauses: Arc<dyn Pauses>,
         deployer: Arc<Deployer>,
         clock: Arc<dyn Clock>,
     ) -> Self {
@@ -61,6 +66,7 @@ impl SyncStatuses {
             git,
             history,
             retries,
+            pauses,
             deployer,
             clock,
             hashes: Mutex::default(),
@@ -100,10 +106,18 @@ impl SyncStatuses {
                 .await
                 .unwrap_or_default()
                 .sync;
+            let paused = match self.pauses.get(&service.name).await {
+                Ok(pause) => pause.map(|p| p.commit),
+                Err(error) => {
+                    tracing::warn!(service = %service.name, %error, "cannot read the pause");
+                    None
+                }
+            };
             statuses.push(ServiceSync {
                 name: service.name,
                 state,
                 policy,
+                paused,
             });
         }
         Ok(statuses)

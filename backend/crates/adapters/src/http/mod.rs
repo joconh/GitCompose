@@ -15,7 +15,8 @@ use axum::middleware;
 use axum::routing::{delete, get, post};
 use git_compose_application::ports::{ContainerStreams, SystemMaintenance};
 use git_compose_application::{
-    Backups, ContainerOperator, DeployLog, Deployer, Inspector, SyncStatuses, Synchronizer,
+    Backups, ContainerOperator, DeployLog, Deployer, Inspector, Rollbacks, SyncStatuses,
+    Synchronizer,
 };
 use utoipa::OpenApi;
 
@@ -30,6 +31,7 @@ pub struct ApiState {
     statuses: Arc<SyncStatuses>,
     deploy_log: Arc<DeployLog>,
     backups: Arc<Backups>,
+    rollbacks: Arc<Rollbacks>,
     operator: Arc<ContainerOperator>,
     streams: Arc<dyn ContainerStreams>,
     system: Arc<dyn SystemMaintenance>,
@@ -46,6 +48,7 @@ impl ApiState {
         statuses: Arc<SyncStatuses>,
         deploy_log: Arc<DeployLog>,
         backups: Arc<Backups>,
+        rollbacks: Arc<Rollbacks>,
         operator: Arc<ContainerOperator>,
         streams: Arc<dyn ContainerStreams>,
         system: Arc<dyn SystemMaintenance>,
@@ -58,6 +61,7 @@ impl ApiState {
             statuses,
             deploy_log,
             backups,
+            rollbacks,
             operator,
             streams,
             system,
@@ -81,6 +85,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/services", get(handlers::services))
         .route("/sync/services", get(handlers::service_sync))
         .route("/services/{name}/deployments", post(handlers::deploy))
+        .route("/services/{name}/rollback", post(handlers::rollback))
+        .route("/services/{name}/resume", post(handlers::resume))
         .route("/services/{name}/containers", get(handlers::containers))
         .route("/services/{name}/files", get(handlers::files))
         .route("/services/{name}/secrets", get(handlers::secrets))
@@ -136,6 +142,8 @@ pub fn router(state: ApiState) -> Router {
         handlers::services,
         handlers::service_sync,
         handlers::deploy,
+        handlers::rollback,
+        handlers::resume,
         handlers::containers,
         handlers::files,
         handlers::secrets,

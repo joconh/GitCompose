@@ -12,7 +12,7 @@ use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
     Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, Pruner, SyncStatuses, Synchronizer,
+    Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
@@ -30,6 +30,9 @@ pub struct State {
     pub services: Vec<ServiceDefinition>,
     pub compose: HashMap<String, String>,
     pub options: HashMap<String, ServiceOptions>,
+    pub pauses: HashMap<String, Pause>,
+    /// The compose file each `up` ran from.
+    pub up_from: Vec<String>,
     pub user_stops: std::collections::HashSet<String>,
     pub images: HashMap<String, String>,
     pub containers: Vec<RuntimeContainer>,
@@ -185,6 +188,9 @@ impl GitRepository for World {
             message: "latest".into(),
         })
     }
+    async fn export(&self, commit: &str, directory: &str, dest: &str) -> Result<()> {
+        self.record(format!("export {commit} {directory} {dest}"))
+    }
     async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>> {
         self.record(format!("git diff {from} {to}"))?;
         Ok(self.with(|s| s.changed_since.clone()))
@@ -241,6 +247,21 @@ impl ContainerQuery for World {
                 .cloned()
                 .collect()
         }))
+    }
+}
+
+#[async_trait]
+impl Pauses for World {
+    async fn pause(&self, pause: &Pause) -> Result<()> {
+        self.with(|s| s.pauses.insert(pause.service.clone(), pause.clone()));
+        Ok(())
+    }
+    async fn resume(&self, service: &str) -> Result<()> {
+        self.with(|s| s.pauses.remove(service));
+        Ok(())
+    }
+    async fn get(&self, service: &str) -> Result<Option<Pause>> {
+        Ok(self.with(|s| s.pauses.get(service).cloned()))
     }
 }
 
@@ -381,6 +402,7 @@ impl ComposeRunner for World {
         self.with(|s| {
             s.uploaded.push(injection);
             s.recreated.push(force_recreate);
+            s.up_from.push(service.compose_path.clone());
         });
         let delay = self.with(|s| s.up_takes);
         tokio::time::sleep(delay).await;
@@ -558,6 +580,7 @@ impl World {
             self.arc(),
             self.arc(),
             self.arc(),
+            self.arc(),
         )
     }
 
@@ -576,8 +599,21 @@ impl World {
             self.arc(),
             self.arc(),
             self.arc(),
+            self.arc(),
             deployer,
             self.arc(),
+        )
+    }
+
+    pub fn rollbacks(&self) -> Rollbacks {
+        Rollbacks::new(
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.deployer(),
+            self.arc(),
+            "/snapshots",
         )
     }
 

@@ -12,6 +12,7 @@ import LogsTab from '../components/detail/LogsTab.vue'
 import SecretsTab from '../components/detail/SecretsTab.vue'
 import { usePolling } from '../composables/usePolling'
 import { useGateways } from '../gateways'
+import { shortCommit } from '../../domain/deploy'
 import { syncLabel } from '../../domain/sync'
 import { badgeClass, syncClass } from '../statusStyles'
 import { useStatusStore } from '../stores/status'
@@ -29,6 +30,7 @@ const isDeploying = ref(false)
 
 const service = computed(() => store.services.find((s) => s.name === serviceName))
 const sync = computed(() => store.syncStates[serviceName]?.state)
+const pausedAt = computed(() => store.syncStates[serviceName]?.pausedAt ?? null)
 const isManual = computed(() => store.syncStates[serviceName]?.policy === 'manual')
 const tabs = computed(() => detailTabs(containers.value))
 
@@ -84,6 +86,14 @@ usePolling(() => {
           {{ syncLabel(sync) }}
         </span>
         <span
+          v-if="pausedAt"
+          data-testid="paused"
+          title="Rolled back: nothing deploys it until you resume"
+          class="px-2 py-0.5 border border-yellow-700 text-yellow-300 rounded text-xs flex-shrink-0 whitespace-nowrap"
+        >
+          Paused at {{ shortCommit(pausedAt) }}
+        </span>
+        <span
           v-if="isManual"
           data-testid="sync-policy"
           title="Changes in Git are not deployed until you deploy"
@@ -92,10 +102,19 @@ usePolling(() => {
           Manual
         </span>
       </div>
+      <div class="flex items-center gap-2 flex-shrink-0 md:self-center self-end">
+      <button
+        v-if="pausedAt"
+        @click="store.resume(serviceName)"
+        title="Deploy what Git has now and let the agent manage the service again"
+        class="text-sm font-medium px-4 py-2 bg-yellow-700 hover:bg-yellow-600 text-white rounded transition"
+      >
+        Resume
+      </button>
       <button 
         @click="handleRedeploy" 
         :disabled="isDeploying"
-        class="text-sm font-medium px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded transition flex items-center space-x-2 flex-shrink-0 md:self-center self-end disabled:opacity-50 disabled:cursor-not-allowed"
+        class="text-sm font-medium px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded transition flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <span v-if="isDeploying">
           <svg class="animate-spin h-4 w-4 text-white inline mr-1" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -106,6 +125,7 @@ usePolling(() => {
         </span>
         <span v-else>Redeploy</span>
       </button>
+      </div>
     </div>
 
     <!-- Tabs -->

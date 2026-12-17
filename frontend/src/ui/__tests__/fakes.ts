@@ -41,6 +41,8 @@ export function fakeGateways() {
       listSyncStates: vi.fn().mockResolvedValue({}),
       sync: vi.fn().mockResolvedValue(undefined),
       deploy: vi.fn().mockResolvedValue(undefined),
+      rollback: vi.fn().mockResolvedValue(undefined),
+      resume: vi.fn().mockResolvedValue(undefined),
     },
     inspector: {
       listContainers: vi.fn().mockResolvedValue([aContainer()]),
