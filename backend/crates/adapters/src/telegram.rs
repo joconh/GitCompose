@@ -26,17 +26,17 @@ impl Telegram {
         let Some((token, chat_id)) = &self.target else {
             return;
         };
-        let result = self
-            .http
-            .post(format!("{}/bot{token}/sendMessage", self.base_url))
-            .timeout(Duration::from_secs(5))
-            .json(&json!({
-                "chat_id": chat_id,
-                "text": format!("{icon} **GitOps Agent**\n\n{message}"),
-                "parse_mode": "Markdown",
-            }))
-            .send()
-            .await;
+        let header = format!("{icon} **GitOps Agent**\n\n");
+        let marked = format!("{header}{}", escape_markdown(message));
+        let mut result = self.post(token, chat_id, &marked, Some("Markdown")).await;
+        // Markdown is a nicety: if Telegram still cannot parse it, say it plainly.
+        if matches!(&result, Ok(response) if response.status() == reqwest::StatusCode::BAD_REQUEST)
+        {
+            tracing::warn!("Telegram could not parse a message; resending as plain text");
+            result = self
+                .post(token, chat_id, &format!("{header}{message}"), None)
+                .await;
+        }
         // The URL carries the token, so it is stripped before logging.
         match result {
             Ok(response) if !response.status().is_success() => {
@@ -48,6 +48,48 @@ impl Telegram {
             }
         }
     }
+
+    async fn post(
+        &self,
+        token: &str,
+        chat_id: &str,
+        text: &str,
+        parse_mode: Option<&str>,
+    ) -> reqwest::Result<reqwest::Response> {
+        let mut body = json!({ "chat_id": chat_id, "text": text });
+        if let Some(mode) = parse_mode {
+            body["parse_mode"] = json!(mode);
+        }
+        self.http
+            .post(format!("{}/bot{token}/sendMessage", self.base_url))
+            .timeout(Duration::from_secs(5))
+            .json(&body)
+            .send()
+            .await
+    }
+}
+
+/// Escapes what Telegram's Markdown would read as formatting (`_`, `*`, `[`),
+/// leaving backtick code spans as written. An unpaired backtick would swallow
+/// the rest of the message, so then every backtick is escaped instead.
+pub fn escape_markdown(text: &str) -> String {
+    let paired = text.matches('`').count().is_multiple_of(2);
+    let mut out = String::with_capacity(text.len());
+    let mut in_code = false;
+    for c in text.chars() {
+        match c {
+            '`' if paired => {
+                in_code = !in_code;
+                out.push(c);
+            }
+            '`' | '_' | '*' | '[' if !in_code => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 #[async_trait]
