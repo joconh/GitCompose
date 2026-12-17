@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::backup::BackupName;
+
 const LABEL_ENABLED: &str = "gitops.migration.enabled";
 const LABEL_DRIVER: &str = "gitops.migration.driver";
 const LABEL_STRATEGY: &str = "gitops.migration.strategy";
@@ -92,4 +94,49 @@ pub fn unexpected_restore_errors(stderr: &str, user: &str, database: &str) -> Ve
         })
         .map(str::to_string)
         .collect()
+}
+
+/// Name of the directory the new data is built in.
+pub fn temp_name(data_dir: &str) -> String {
+    format!("{data_dir}_migration_temp")
+}
+
+/// Whether the filesystem can hold a second copy of the data, with a margin
+/// for the dump and the server's own files.
+pub fn has_room_for_copy(used_kib: u64, free_kib: u64) -> bool {
+    free_kib >= used_kib.saturating_add(used_kib / 5)
+}
+
+/// What to do with the directories an interrupted migration left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recovery {
+    Nothing,
+    /// The data directory is missing and the new data is complete: put it in place.
+    CompleteSwap,
+    /// The data directory is missing and the new data is not there: restore the backup.
+    RestoreBackup(String),
+    /// The data directory is intact; the new data is an unfinished copy.
+    DiscardTemp,
+}
+
+/// Decides from the names in the data directory's parent. The swap renames the
+/// data to a backup before moving the new data in, so only an interruption
+/// between the two renames leaves the data directory missing; the copy is
+/// finished by then.
+pub fn recovery_for(data_dir: &str, entries: &[&str]) -> Recovery {
+    let has = |name: &str| entries.contains(&name);
+    let temp = temp_name(data_dir);
+    match (has(data_dir), has(&temp)) {
+        (true, true) => Recovery::DiscardTemp,
+        (true, false) => Recovery::Nothing,
+        (false, true) => Recovery::CompleteSwap,
+        (false, false) => entries
+            .iter()
+            .filter_map(|e| BackupName::parse(e))
+            .filter(|b| b.belongs_to(data_dir))
+            .max()
+            .map_or(Recovery::Nothing, |b| {
+                Recovery::RestoreBackup(b.as_str().to_string())
+            }),
+    }
 }

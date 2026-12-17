@@ -8,7 +8,8 @@ use std::time::Duration;
 use git_compose_domain::backup::BackupName;
 use git_compose_domain::files::is_within;
 use git_compose_domain::migration::{
-    LABEL_DEPENDS_ON, MigrationPolicy, needs_migration, unexpected_restore_errors,
+    LABEL_DEPENDS_ON, MigrationPolicy, Recovery, has_room_for_copy, needs_migration, recovery_for,
+    temp_name, unexpected_restore_errors,
 };
 use git_compose_domain::secrets::inject;
 
@@ -241,6 +242,70 @@ impl Migrator {
         }))
     }
 
+    /// Repairs what an interrupted migration left behind. Must run before the
+    /// service is brought up: with the data directory missing, Docker would
+    /// create an empty one and the database would start without its data.
+    pub async fn recover(&self, service: &ServiceDefinition) -> Result<()> {
+        let containers = self
+            .deps
+            .containers
+            .in_project(&project_name(&service.name))
+            .await?;
+        let Some((blue, policy)) = containers
+            .into_iter()
+            .find_map(|c| MigrationPolicy::from_labels(&c.labels).map(|p| (c, p)))
+        else {
+            return Ok(());
+        };
+        let volume_path = self.resolve(&policy.volume_path).await?;
+        let Some(data) = blue
+            .mounts
+            .iter()
+            .find(|m| m.destination == volume_path)
+            .and_then(|m| DataDirectory::parse(&m.source))
+        else {
+            return Ok(());
+        };
+
+        let directories = &self.deps.directories;
+        let names = directories.names(&data.parent).await?;
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (parent, name) = (&data.parent, &data.name);
+        let temp = temp_name(name);
+        let message = match recovery_for(name, &names) {
+            Recovery::Nothing => return Ok(()),
+            Recovery::CompleteSwap => {
+                directories.rename(parent, &temp, name).await?;
+                format!(
+                    "completed an interrupted migration of `{}`: the new data is in place",
+                    service.name
+                )
+            }
+            Recovery::RestoreBackup(backup) => {
+                directories.rename(parent, &backup, name).await?;
+                format!(
+                    "rolled back an interrupted migration of `{}`: restored {backup}",
+                    service.name
+                )
+            }
+            Recovery::DiscardTemp => {
+                let green = format!("{}_green_migration", blue.name);
+                self.deps.workbench.discard(&green).await?;
+                directories.remove(parent, &temp).await?;
+                format!(
+                    "removed the unfinished copy of an interrupted migration of `{}`",
+                    service.name
+                )
+            }
+        };
+        tracing::warn!("{message}");
+        self.deps
+            .notifier
+            .success(&format!("⚠️ Recovery: {message}."))
+            .await;
+        Ok(())
+    }
+
     /// Labels may contain secret placeholders.
     async fn resolve(&self, value: &str) -> Result<String> {
         let mut items = HashMap::new();
@@ -274,6 +339,8 @@ impl Migrator {
     }
 
     async fn migrate(&self, plan: &MigrationPlan) -> Result<()> {
+        // Before anything is stopped.
+        self.ensure_room(plan).await?;
         let dependents = self
             .deps
             .containers
@@ -293,6 +360,23 @@ impl Migrator {
         result
     }
 
+    async fn ensure_room(&self, plan: &MigrationPlan) -> Result<()> {
+        let space = self
+            .deps
+            .directories
+            .usage(&plan.data.parent, &plan.data.name)
+            .await?;
+        if has_room_for_copy(space.used_kib, space.free_kib) {
+            return Ok(());
+        }
+        Err(Error::Invalid(format!(
+            "Not enough disk space to migrate: the data takes {} MiB and {} MiB are free \
+             (a copy plus 20% is needed).",
+            space.used_kib / 1024,
+            space.free_kib / 1024
+        )))
+    }
+
     async fn migrate_with_dependents_stopped(
         &self,
         plan: &MigrationPlan,
@@ -302,7 +386,7 @@ impl Migrator {
             self.stop(&dependent.id).await?;
         }
 
-        let temp = format!("{}_migration_temp", plan.data.name);
+        let temp = temp_name(&plan.data.name);
         let green = format!("{}_green_migration", plan.blue.name);
 
         let copied = self.copy_into_green(plan, &green, &temp).await;

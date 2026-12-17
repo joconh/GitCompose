@@ -7,7 +7,9 @@ use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{LogsOptionsBuilder, WaitContainerOptions};
 use futures::{StreamExt, TryStreamExt};
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::{ContainerWorkbench, DirectoryEntry, HostDirectories};
+use git_compose_application::ports::{
+    ContainerWorkbench, DirectoryEntry, DiskSpace, HostDirectories,
+};
 
 use super::workbench::bind;
 use super::{DockerEngine, docker_error};
@@ -81,6 +83,41 @@ fn command(parts: &[&str]) -> Vec<String> {
 
 #[async_trait]
 impl HostDirectories for DockerEngine {
+    async fn names(&self, parent: &str) -> Result<Vec<String>> {
+        let argv = command(&[
+            "find",
+            MOUNT,
+            "-mindepth",
+            "1",
+            "-maxdepth",
+            "1",
+            "-type",
+            "d",
+        ]);
+        let output = self.on_host(parent, true, argv).await?;
+        Ok(output
+            .lines()
+            .filter_map(|line| line.strip_prefix("/host/"))
+            .map(str::to_string)
+            .collect())
+    }
+
+    async fn usage(&self, parent: &str, name: &str) -> Result<DiskSpace> {
+        let path = child(name)?;
+        // `du` for the data, `df` for the filesystem under it; both in KiB.
+        let script =
+            r#"du -sk "$1" | cut -f1; df -Pk "$1" | tail -n 1 | tr -s ' ' | cut -d' ' -f4"#;
+        let argv = command(&["sh", "-c", script, "sh", &path]);
+        let output = self.on_host(parent, true, argv).await?;
+        let mut numbers = output.lines().map(|l| l.trim().parse::<u64>());
+        match (numbers.next(), numbers.next()) {
+            (Some(Ok(used_kib)), Some(Ok(free_kib))) => Ok(DiskSpace { used_kib, free_kib }),
+            _ => Err(Error::External(format!(
+                "Could not measure disk space: {output:?}"
+            ))),
+        }
+    }
+
     /// Only backup directories are measured; `du` on live data is expensive.
     async fn list(&self, parent: &str) -> Result<Vec<DirectoryEntry>> {
         let argv = command(&[

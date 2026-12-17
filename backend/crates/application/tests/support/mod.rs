@@ -31,6 +31,9 @@ pub struct State {
     pub containers: Vec<RuntimeContainer>,
     pub vault: HashMap<String, VaultItem>,
     pub directories: Vec<DirectoryEntry>,
+    /// Directories in the data directory's parent.
+    pub host_names: Vec<String>,
+    pub disk: Option<DiskSpace>,
     pub restore_output: ExecOutput,
     pub ready_after: u32,
     pub uploaded: Vec<Option<Injection>>,
@@ -251,6 +254,17 @@ impl ContainerWorkbench for World {
 
 #[async_trait]
 impl HostDirectories for World {
+    async fn names(&self, _: &str) -> Result<Vec<String>> {
+        Ok(self.with(|s| s.host_names.clone()))
+    }
+    async fn usage(&self, _: &str, _: &str) -> Result<DiskSpace> {
+        Ok(self.with(|s| {
+            s.disk.unwrap_or(DiskSpace {
+                used_kib: 1,
+                free_kib: u64::MAX,
+            })
+        }))
+    }
     async fn list(&self, _: &str) -> Result<Vec<DirectoryEntry>> {
         Ok(self.with(|s| s.directories.clone()))
     }

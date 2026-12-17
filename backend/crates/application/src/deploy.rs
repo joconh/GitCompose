@@ -213,6 +213,9 @@ impl Deployer {
             Ok(injection) => injection,
             Err(error) => return (Err(error), String::new()),
         };
+        if let Err(error) = self.deps.migrator.recover(service).await {
+            return (Err(error), String::new());
+        }
         let planned = match self.deps.migrator.plan(service).await {
             Ok(plan) => plan,
             Err(error) => return (Err(error), String::new()),

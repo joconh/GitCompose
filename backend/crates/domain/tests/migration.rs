@@ -102,3 +102,50 @@ fn a_downgrade_may_set_a_session_parameter_the_older_server_lacks() {
     assert_eq!(errors.len(), 1);
     assert!(errors[0].contains("something_else"));
 }
+
+mod recovery {
+    use git_compose_domain::migration::{Recovery, has_room_for_copy, recovery_for, temp_name};
+
+    #[test]
+    fn a_missing_data_directory_with_finished_new_data_completes_the_swap() {
+        let entries = ["data_bkp_20260310090807", "data_migration_temp", "other"];
+        assert_eq!(recovery_for("data", &entries), Recovery::CompleteSwap);
+    }
+
+    #[test]
+    fn a_missing_data_directory_without_new_data_restores_the_newest_backup() {
+        let entries = ["data_bkp_20260101000000", "data_bkp_20260310090807"];
+        assert_eq!(
+            recovery_for("data", &entries),
+            Recovery::RestoreBackup("data_bkp_20260310090807".into())
+        );
+    }
+
+    #[test]
+    fn backups_of_other_directories_are_not_restored() {
+        assert_eq!(
+            recovery_for("data", &["db_bkp_20260310090807"]),
+            Recovery::Nothing
+        );
+        assert_eq!(recovery_for("data", &[]), Recovery::Nothing);
+    }
+
+    #[test]
+    fn an_intact_data_directory_only_loses_the_unfinished_copy() {
+        assert_eq!(
+            recovery_for("data", &["data", &temp_name("data")]),
+            Recovery::DiscardTemp
+        );
+        assert_eq!(
+            recovery_for("data", &["data", "data_bkp_20260310090807"]),
+            Recovery::Nothing
+        );
+    }
+
+    #[test]
+    fn a_copy_needs_the_data_size_plus_a_fifth() {
+        assert!(has_room_for_copy(1000, 1200));
+        assert!(!has_room_for_copy(1000, 1199));
+        assert!(has_room_for_copy(0, 0));
+    }
+}

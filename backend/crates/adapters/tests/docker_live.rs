@@ -64,6 +64,14 @@ async fn manages_directories_on_the_host() {
     assert_eq!(listed[0].name, "data_bkp_20260101000000");
     assert!(!listed[0].size.is_empty());
 
+    let mut names = engine.names(parent).await.unwrap();
+    names.sort();
+    assert_eq!(names, ["data", "data_bkp_20260101000000"]);
+    fs::write(dir.path().join("data/big"), vec![0u8; 256 * 1024]).unwrap();
+    let space = engine.usage(parent, "data").await.unwrap();
+    assert!(space.used_kib >= 256, "{space:?}");
+    assert!(space.free_kib > 0, "{space:?}");
+
     for bad in ["..", ".", "a/b", ""] {
         assert!(engine.remove(parent, bad).await.is_err(), "{bad:?}");
     }
