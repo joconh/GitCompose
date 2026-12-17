@@ -64,8 +64,25 @@ never removed automatically. To roll back, change the image tag back, which
 migrates the current data down, or restore a directory by hand with the database
 stopped.
 
+## Disk space
+
+Before stopping anything, the agent checks that the filesystem holds a second
+copy of the data plus 20%. If not, the migration is refused and the error states
+how much is needed and how much is free.
+
 ## If it was interrupted
 
-After a crash, `docker kill` or a power cut, check before deploying again: stopped
-dependents, a leftover `<name>_green_migration` container, and the `_bkp_` and
-`_migration_temp` directories next to the data directory.
+After a crash, `docker kill` or a power cut, the next deploy of the service
+repairs what was left, before starting it, and sends a notification:
+
+- The data directory is missing and `<name>_migration_temp` exists: the swap was
+  cut between its two renames. The new data is complete, so it is moved into
+  place.
+- The data directory is missing, there is no temporary directory, and a `_bkp_`
+  directory exists: the newest backup is moved back.
+- The data directory is intact and a temporary directory exists: the copy was
+  unfinished. The temporary directory and the `_green_migration` container are
+  removed, and the migration runs again if it is still needed.
+
+If a repair fails, the deploy stops with the error and nothing is started.
+Dependents stopped by the migration are started again by the next deploy.

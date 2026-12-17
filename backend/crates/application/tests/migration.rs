@@ -232,3 +232,72 @@ async fn a_volume_the_image_declares_above_the_data_volume_is_harmless() {
     world.deployer().deploy("db").await.unwrap();
     assert!(world.happened(PROMOTE));
 }
+
+fn host_has(world: &World, names: &[&str]) {
+    world.with(|s| s.host_names = names.iter().map(|n| n.to_string()).collect());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_swap_is_completed_before_the_deploy() {
+    let world = database();
+    world.with(|s| s.images.insert("postgres".into(), "postgres:16".into()));
+    host_has(&world, &["data_bkp_20260310090807", "data_migration_temp"]);
+    world.deployer().deploy("db").await.unwrap();
+    assert!(world.position("mv data_migration_temp data") < world.position("up db"));
+    assert!(world.happened("notify ok: ⚠️ Recovery: completed"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_interrupted_swap_without_new_data_restores_the_backup() {
+    let world = database();
+    host_has(&world, &["data_bkp_20260310090807"]);
+    world.with(|s| s.images.insert("postgres".into(), "postgres:16".into()));
+    world.deployer().deploy("db").await.unwrap();
+    assert!(world.position("mv data_bkp_20260310090807 data") < world.position("up db"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unfinished_copy_is_discarded() {
+    let world = database();
+    host_has(&world, &["data", "data_migration_temp"]);
+    world.with(|s| s.images.insert("postgres".into(), "postgres:16".into()));
+    world.deployer().deploy("db").await.unwrap();
+    assert!(world.happened("rm /srv/db/data_migration_temp"));
+    assert!(world.happened("notify ok: ⚠️ Recovery: removed"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_recovery_blocks_the_deploy() {
+    let world = database();
+    host_has(&world, &["data_migration_temp"]);
+    world.with(|s| s.failing.push("mv data_migration_temp data".into()));
+    assert!(world.deployer().deploy("db").await.is_err());
+    assert!(!world.happened("up db"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_healthy_directory_needs_no_recovery() {
+    let world = database();
+    host_has(&world, &["data"]);
+    world.with(|s| s.images.insert("postgres".into(), "postgres:16".into()));
+    world.deployer().deploy("db").await.unwrap();
+    assert!(!world.happened("notify ok: ⚠️ Recovery"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn too_little_disk_space_stops_the_migration_before_anything_is_touched() {
+    let world = database();
+    world.with(|s| {
+        s.disk = Some(git_compose_application::ports::DiskSpace {
+            used_kib: 10 * 1024,
+            free_kib: 11 * 1024,
+        })
+    });
+    assert!(world.deployer().deploy("db").await.is_err());
+    assert!(!world.happened("Stop"));
+    assert!(!world.happened("mkdir"));
+    assert!(!world.happened("up db"));
+    assert!(
+        world.happened("notify error: ❌ Migration failed. Deploy aborted.\nNot enough disk space")
+    );
+}

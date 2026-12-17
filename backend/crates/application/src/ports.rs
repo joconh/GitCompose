@@ -155,9 +155,19 @@ pub struct DirectoryEntry {
     pub size: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskSpace {
+    pub used_kib: u64,
+    pub free_kib: u64,
+}
+
 /// Directories on the Docker host, which the agent cannot reach directly.
 #[async_trait]
 pub trait HostDirectories: Send + Sync {
+    /// Names of every directory directly inside `parent`.
+    async fn names(&self, parent: &str) -> Result<Vec<String>>;
+    /// Size of `parent/name` and free space where it lives.
+    async fn usage(&self, parent: &str, name: &str) -> Result<DiskSpace>;
     async fn list(&self, parent: &str) -> Result<Vec<DirectoryEntry>>;
     async fn create_empty(&self, parent: &str, name: &str) -> Result<()>;
     async fn rename(&self, parent: &str, from: &str, to: &str) -> Result<()>;
