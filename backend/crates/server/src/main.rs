@@ -19,7 +19,7 @@ use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
     Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, SyncStatuses, Synchronizer,
+    Migrator, Pruner, SyncStatuses, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -36,6 +36,7 @@ struct App {
     synchronizer: Arc<Synchronizer>,
     deployer: Arc<Deployer>,
     healer: Arc<Healer>,
+    pruner: Arc<Pruner>,
 }
 
 fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
@@ -69,9 +70,10 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         notifier: notifier.clone(),
         clock: clock.clone(),
     });
+    let compose = Arc::new(ComposeCli::new("docker"));
     let deployer = Arc::new(Deployer::new(DeployDeps {
         catalog: catalog.clone(),
-        compose: Arc::new(ComposeCli::new("docker")),
+        compose: compose.clone(),
         secrets: secrets.clone(),
         notifier: notifier.clone(),
         migrator,
@@ -92,11 +94,19 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
     let statuses = Arc::new(SyncStatuses::new(
         catalog.clone(),
         docker.clone(),
-        git,
+        git.clone(),
         store.clone(),
         store.clone(),
         deployer.clone(),
         clock.clone(),
+    ));
+    let pruner = Arc::new(Pruner::new(
+        git.clone(),
+        catalog.clone(),
+        compose.clone(),
+        store.clone(),
+        store.clone(),
+        notifier.clone(),
     ));
     let healer = Arc::new(Healer::new(
         statuses.clone(),
@@ -145,13 +155,22 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         synchronizer,
         deployer,
         healer,
+        pruner,
     })
 }
 
-async fn poll(synchronizer: Arc<Synchronizer>, healer: Arc<Healer>, interval: Duration) {
+async fn poll(
+    synchronizer: Arc<Synchronizer>,
+    pruner: Arc<Pruner>,
+    healer: Arc<Healer>,
+    interval: Duration,
+) {
     loop {
         if let Err(error) = synchronizer.run().await {
             tracing::error!(%error, "sync failed");
+        }
+        if let Err(error) = pruner.prune().await {
+            tracing::error!(%error, "prune failed");
         }
         if let Err(error) = healer.heal().await {
             tracing::error!(%error, "self-heal failed");
@@ -236,7 +255,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (port, interval, has_repo) = (config.port, config.poll_interval, config.repo_url.is_some());
     let app = build(config)?;
     if has_repo {
-        tokio::spawn(poll(app.synchronizer, app.healer, interval));
+        tokio::spawn(poll(app.synchronizer, app.pruner, app.healer, interval));
     } else {
         tracing::warn!("GIT_REPO_URL is not set; polling is off");
     }

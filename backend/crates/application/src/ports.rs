@@ -52,7 +52,11 @@ pub trait ServiceCatalog: Send + Sync {
     /// The `image` of one entry under `services:` in the compose file.
     async fn image_of(&self, service: &ServiceDefinition, key: &str) -> Result<Option<String>>;
     /// What the labels of the compose file ask of the agent.
-    async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions>;
+    async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
+        self.options_in(&self.read_compose(service).await?).await
+    }
+    /// The same, for a compose file that is no longer in the work tree.
+    async fn options_in(&self, compose: &str) -> Result<ServiceOptions>;
     /// Viewable files of the service directory, by relative path.
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>>;
 }
@@ -230,6 +234,10 @@ pub trait ComposeRunner: Send + Sync {
         force_recreate: bool,
     ) -> Result<ComposeRun>;
 
+    /// `docker compose down` for a project by name, which needs no compose
+    /// file. It never removes volumes.
+    async fn down(&self, project: &str) -> Result<ComposeRun>;
+
     /// The hash Compose would give each of the service's containers, by
     /// Compose service name. It covers the resolved configuration, secrets
     /// included, so `injection` must be the one `up` would get.
@@ -267,6 +275,9 @@ pub struct DeployedCompose {
 pub trait DeployedComposes: Send + Sync {
     async fn save(&self, service: &str, deployed: &DeployedCompose) -> Result<()>;
     async fn last(&self, service: &str) -> Result<Option<DeployedCompose>>;
+    /// Every service that was deployed and not forgotten.
+    async fn names(&self) -> Result<Vec<String>>;
+    async fn forget(&self, service: &str) -> Result<()>;
 }
 
 #[async_trait]

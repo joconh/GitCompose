@@ -75,3 +75,23 @@ mod options {
         }
     }
 }
+
+#[test]
+fn prune_is_on_only_when_clearly_asked_for() {
+    use std::collections::HashMap;
+
+    use git_compose_domain::policy::ServiceOptions;
+    for (value, expected) in [
+        ("true", true),
+        ("TRUE", true),
+        ("false", false),
+        ("1", false),
+    ] {
+        let labels = HashMap::from([("gitcompose.prune".to_string(), value.to_string())]);
+        assert_eq!(
+            ServiceOptions::from_labels(&[labels]).prune,
+            expected,
+            "{value:?}"
+        );
+    }
+}

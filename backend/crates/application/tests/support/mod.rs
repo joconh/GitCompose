@@ -12,7 +12,7 @@ use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
     Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, SyncStatuses, Synchronizer,
+    Migrator, Pruner, SyncStatuses, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
@@ -41,7 +41,9 @@ pub struct State {
     pub hashes: BTreeMap<String, String>,
     pub head: String,
     pub head_fails: bool,
-    pub deployed_compose: Option<DeployedCompose>,
+    pub deployed: HashMap<String, DeployedCompose>,
+    /// What `options_in` gives for a compose file, by its content.
+    pub content_options: HashMap<String, ServiceOptions>,
     /// What `changed_between` returns.
     pub changed_since: Vec<String>,
     pub restore_output: ExecOutput,
@@ -199,6 +201,9 @@ impl ServiceCatalog for World {
     }
     async fn image_of(&self, _: &ServiceDefinition, key: &str) -> Result<Option<String>> {
         Ok(self.with(|s| s.images.get(key).cloned()))
+    }
+    async fn options_in(&self, compose: &str) -> Result<ServiceOptions> {
+        Ok(self.with(|s| s.content_options.get(compose).copied().unwrap_or_default()))
     }
     async fn options(&self, service: &ServiceDefinition) -> Result<ServiceOptions> {
         Ok(self.with(|s| s.options.get(&service.name).copied().unwrap_or_default()))
@@ -389,6 +394,17 @@ impl ComposeRunner for World {
         })
     }
 
+    async fn down(&self, project: &str) -> Result<ComposeRun> {
+        let failure = self
+            .record(format!("down {project}"))
+            .err()
+            .map(|e| e.to_string());
+        Ok(ComposeRun {
+            output: String::new(),
+            failure,
+        })
+    }
+
     async fn config_hashes(
         &self,
         service: &ServiceDefinition,
@@ -443,12 +459,21 @@ impl DeployHistory for World {
 
 #[async_trait]
 impl DeployedComposes for World {
-    async fn save(&self, _: &str, deployed: &DeployedCompose) -> Result<()> {
-        self.with(|s| s.deployed_compose = Some(deployed.clone()));
+    async fn save(&self, service: &str, deployed: &DeployedCompose) -> Result<()> {
+        self.with(|s| s.deployed.insert(service.into(), deployed.clone()));
         Ok(())
     }
-    async fn last(&self, _: &str) -> Result<Option<DeployedCompose>> {
-        Ok(self.with(|s| s.deployed_compose.clone()))
+    async fn last(&self, service: &str) -> Result<Option<DeployedCompose>> {
+        Ok(self.with(|s| s.deployed.get(service).cloned()))
+    }
+    async fn names(&self) -> Result<Vec<String>> {
+        let mut names: Vec<String> = self.with(|s| s.deployed.keys().cloned().collect());
+        names.sort();
+        Ok(names)
+    }
+    async fn forget(&self, service: &str) -> Result<()> {
+        self.with(|s| s.deployed.remove(service));
+        Ok(())
     }
 }
 
@@ -552,6 +577,30 @@ impl World {
             self.arc(),
             self.arc(),
             deployer,
+            self.arc(),
+        )
+    }
+
+    /// A service that was deployed, whether or not it is still in Git.
+    pub fn deployed_service(&self, name: &str, content: &str) {
+        self.with(|s| {
+            s.deployed.insert(
+                name.into(),
+                DeployedCompose {
+                    commit: "abc123".into(),
+                    content: content.into(),
+                },
+            )
+        });
+    }
+
+    pub fn pruner(&self) -> Pruner {
+        Pruner::new(
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
+            self.arc(),
             self.arc(),
         )
     }

@@ -40,6 +40,8 @@ impl SyncPolicy {
 
 /// The label that turns self-heal on.
 pub const LABEL_SELF_HEAL: &str = "gitcompose.self_heal";
+/// The label that turns prune on.
+pub const LABEL_PRUNE: &str = "gitcompose.prune";
 
 /// What the labels of a compose file ask of the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,15 +49,20 @@ pub struct ServiceOptions {
     pub sync: SyncPolicy,
     /// Redeploy by itself when the service drifts from Git. Off unless asked.
     pub self_heal: bool,
+    /// Take the service down when its directory is deleted from Git. Never
+    /// removes volumes. Off unless asked.
+    pub prune: bool,
 }
 
 impl ServiceOptions {
     /// `services` holds the labels of each service of the compose file.
     pub fn from_labels<'a>(services: &'a [HashMap<String, String>]) -> Self {
         let values = |key: &'a str| services.iter().filter_map(move |s| s.get(key));
+        let on = |key: &'a str| values(key).any(|v| v.trim().eq_ignore_ascii_case("true"));
         Self {
             sync: SyncPolicy::from_values(values(LABEL_SYNC).map(String::as_str)),
-            self_heal: values(LABEL_SELF_HEAL).any(|v| v.trim().eq_ignore_ascii_case("true")),
+            self_heal: on(LABEL_SELF_HEAL),
+            prune: on(LABEL_PRUNE),
         }
     }
 }
