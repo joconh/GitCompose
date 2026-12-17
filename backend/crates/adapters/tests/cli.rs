@@ -2,16 +2,39 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use git_compose_adapters::bitwarden::{BitwardenCli, BitwardenConfig};
 use git_compose_adapters::compose::ComposeCli;
 use git_compose_application::ports::{ComposeRunner, Injection, SecretStore, ServiceDefinition};
 
+/// Linux refuses to run a file that some process still has open for writing
+/// (`ETXTBSY`). Tests run on several threads, and one that forks while this
+/// helper has the file open hands the child a copy of the descriptor, held until
+/// the child runs its own program. So the script is run once, harmlessly, until
+/// that works: from then on nothing holds it open, and no new holder can appear,
+/// since the file was closed before any later fork.
 fn script(dir: &Path, body: &str) -> PathBuf {
+    const ETXTBSY: i32 = 26;
     let path = dir.join("stub.sh");
-    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::write(
+        &path,
+        format!("#!/bin/sh\n[ -n \"$GC_WARMUP\" ] && exit 0\n{body}\n"),
+    )
+    .unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    for _ in 0..2000 {
+        match Command::new(&path).env("GC_WARMUP", "1").status() {
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) => {
+                std::thread::sleep(std::time::Duration::from_millis(1))
+            }
+            result => {
+                result.unwrap();
+                return path;
+            }
+        }
+    }
+    panic!("{} stayed busy", path.display());
 }
 
 const FAKE_BW: &str = r#"
