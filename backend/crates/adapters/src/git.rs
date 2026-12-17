@@ -156,18 +156,7 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
     let diff = repo
         .diff_tree_to_tree(Some(&old_tree), Some(&new_tree), None)
         .map_err(external)?;
-    let mut changed_files = Vec::new();
-    for delta in diff.deltas() {
-        for path in [delta.old_file().path(), delta.new_file().path()]
-            .into_iter()
-            .flatten()
-        {
-            let path = path.to_string_lossy().into_owned();
-            if !changed_files.contains(&path) {
-                changed_files.push(path);
-            }
-        }
-    }
+    let changed_files = paths_of(&diff);
 
     // Files first: if local edits conflict, the branch must not move.
     repo.checkout_tree(new_commit.as_object(), Some(CheckoutBuilder::new().safe()))
@@ -177,6 +166,35 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
         .set_target(target.id(), "fast-forward")
         .map_err(external)?;
     Ok(Update { changed_files })
+}
+
+fn changed_files(config: &GitConfig, from: &str, to: &str) -> Result<Vec<String>> {
+    let repo = open(config)?;
+    let tree = |hash: &str| {
+        repo.revparse_single(hash)
+            .and_then(|object| object.peel_to_tree())
+            .map_err(external)
+    };
+    let diff = repo
+        .diff_tree_to_tree(Some(&tree(from)?), Some(&tree(to)?), None)
+        .map_err(external)?;
+    Ok(paths_of(&diff))
+}
+
+fn paths_of(diff: &git2::Diff) -> Vec<String> {
+    let mut paths = Vec::new();
+    for delta in diff.deltas() {
+        for path in [delta.old_file().path(), delta.new_file().path()]
+            .into_iter()
+            .flatten()
+        {
+            let path = path.to_string_lossy().into_owned();
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
 }
 
 fn head_commit(config: &GitConfig) -> Result<Commit> {
@@ -220,5 +238,11 @@ impl GitRepository for LibGit {
 
     async fn head(&self) -> Result<Commit> {
         self.run(head_commit).await
+    }
+
+    async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>> {
+        let config = self.config.clone();
+        let (from, to) = (from.to_string(), to.to_string());
+        blocking(move || changed_files(&config, &from, &to)).await
     }
 }

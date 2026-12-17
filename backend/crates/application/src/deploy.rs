@@ -52,6 +52,25 @@ impl Deployer {
         let _idle = self.active.write().await;
     }
 
+    /// Whether a deploy of `name` is running or queued.
+    pub fn is_deploying(&self, name: &str) -> bool {
+        self.locks
+            .lock()
+            .expect("lock map poisoned")
+            .get(name)
+            .is_some_and(|lock| lock.try_lock().is_err())
+    }
+
+    /// The hashes Compose would give the service's containers if it were
+    /// deployed now, secrets resolved as a deploy resolves them.
+    pub async fn config_hashes(
+        &self,
+        service: &ServiceDefinition,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let injection = self.resolve_secrets(service).await?;
+        self.deps.compose.config_hashes(service, injection).await
+    }
+
     /// A deploy someone asked for.
     pub async fn deploy(&self, name: &str) -> Result<()> {
         self.deploy_as(name, Trigger::Manual).await

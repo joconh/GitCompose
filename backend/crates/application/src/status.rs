@@ -1,0 +1,183 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use git_compose_domain::deploy::{Outcome, needs_recreate};
+use git_compose_domain::service::{Observed, SyncEvidence, SyncState, sync_state};
+
+use crate::deploy::Deployer;
+use crate::error::Result;
+use crate::ports::*;
+use crate::project_name;
+
+/// How long the hashes Git asks for are trusted. They change with the commit,
+/// which is part of the key, or with a secret, which is only noticed after this.
+const HASHES_VALID_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// How many deploys back to look for the last successful one.
+const LOOKBACK: usize = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceSync {
+    pub name: String,
+    pub state: SyncState,
+}
+
+struct Remembered {
+    commit: String,
+    at: DateTime<Utc>,
+    hashes: BTreeMap<String, String>,
+}
+
+/// Where each service stands against Git.
+pub struct SyncStatuses {
+    catalog: Arc<dyn ServiceCatalog>,
+    containers: Arc<dyn ContainerQuery>,
+    git: Arc<dyn GitRepository>,
+    history: Arc<dyn DeployHistory>,
+    retries: Arc<dyn RetryQueue>,
+    deployer: Arc<Deployer>,
+    clock: Arc<dyn Clock>,
+    /// `docker compose config` and the vault are slow, so the answer is kept.
+    hashes: Mutex<HashMap<String, Remembered>>,
+}
+
+impl SyncStatuses {
+    pub fn new(
+        catalog: Arc<dyn ServiceCatalog>,
+        containers: Arc<dyn ContainerQuery>,
+        git: Arc<dyn GitRepository>,
+        history: Arc<dyn DeployHistory>,
+        retries: Arc<dyn RetryQueue>,
+        deployer: Arc<Deployer>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            catalog,
+            containers,
+            git,
+            history,
+            retries,
+            deployer,
+            clock,
+            hashes: Mutex::default(),
+        }
+    }
+
+    pub async fn all(&self) -> Result<Vec<ServiceSync>> {
+        let head = self.git.head().await?.hash;
+        let mut statuses = Vec::new();
+        for service in self.catalog.list().await? {
+            let state = match self.state_of(&service, &head).await {
+                Ok(state) => state,
+                Err(error) => {
+                    tracing::warn!(service = %service.name, %error, "cannot work out the sync state");
+                    SyncState::Unknown
+                }
+            };
+            statuses.push(ServiceSync {
+                name: service.name,
+                state,
+            });
+        }
+        Ok(statuses)
+    }
+
+    async fn state_of(&self, service: &ServiceDefinition, head: &str) -> Result<SyncState> {
+        let name = service.name.as_str();
+        let recent = self.history.recent(name, LOOKBACK).await?;
+        let failing = self.retries.get(name).await?.is_some()
+            || recent.first().is_some_and(|r| r.outcome == Outcome::Failed);
+        let deploying = self.deployer.is_deploying(name);
+        // Not worth the Compose call: these outrank anything it could add.
+        if failing || deploying {
+            return Ok(sync_state(&SyncEvidence {
+                failing,
+                deploying,
+                wanted: &BTreeMap::new(),
+                containers: &[],
+                files_changed: false,
+            }));
+        }
+
+        let wanted = self.wanted(service, head).await?;
+        let containers = self.containers.in_project(&project_name(name)).await?;
+        let observed: Vec<Observed> = containers
+            .iter()
+            .filter_map(|c| {
+                Some(Observed {
+                    service: c.labels.get("com.docker.compose.service")?,
+                    state: &c.snapshot.state,
+                    hash: c
+                        .labels
+                        .get("com.docker.compose.config-hash")
+                        .map(String::as_str),
+                })
+            })
+            .collect();
+        let last_good = recent.iter().find(|r| r.outcome == Outcome::Succeeded);
+        let files_changed = match last_good {
+            Some(good) if good.commit != head => {
+                self.files_changed(service, &good.commit, head).await
+            }
+            _ => false,
+        };
+        Ok(sync_state(&SyncEvidence {
+            failing,
+            deploying,
+            wanted: &wanted,
+            containers: &observed,
+            files_changed,
+        }))
+    }
+
+    async fn wanted(
+        &self,
+        service: &ServiceDefinition,
+        head: &str,
+    ) -> Result<BTreeMap<String, String>> {
+        let now = self.clock.now();
+        let fresh = |r: &Remembered| {
+            r.commit == head
+                && (now - r.at)
+                    .to_std()
+                    .is_ok_and(|age| age < HASHES_VALID_FOR)
+        };
+        if let Some(r) = self
+            .hashes
+            .lock()
+            .expect("hash cache poisoned")
+            .get(&service.name)
+            .filter(|r| fresh(r))
+        {
+            return Ok(r.hashes.clone());
+        }
+        let hashes = self.deployer.config_hashes(service).await?;
+        self.hashes.lock().expect("hash cache poisoned").insert(
+            service.name.clone(),
+            Remembered {
+                commit: head.into(),
+                at: now,
+                hashes: hashes.clone(),
+            },
+        );
+        Ok(hashes)
+    }
+
+    /// A commit that cannot be compared, for example one that is gone after a
+    /// force push, counts as no change: the hashes still tell the rest.
+    async fn files_changed(&self, service: &ServiceDefinition, from: &str, to: &str) -> bool {
+        match self.git.changed_between(from, to).await {
+            Ok(changed) => {
+                let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
+                let compose_file = service.compose_path.rsplit('/').next().unwrap_or_default();
+                needs_recreate(&changed, &service.directory, compose_file)
+            }
+            Err(error) => {
+                tracing::warn!(service = %service.name, %error, "cannot compare commits");
+                false
+            }
+        }
+    }
+}

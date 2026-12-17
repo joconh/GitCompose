@@ -144,3 +144,33 @@ async fn recovers_once_an_empty_repository_gets_its_first_commit() {
     assert!(agent.ensure_cloned().await.unwrap());
     assert_eq!(agent.head().await.unwrap().message, "first");
 }
+
+#[tokio::test]
+async fn lists_the_files_that_differ_between_two_commits() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    let first = f.agent.head().await.unwrap().hash;
+    commit(&f.author, "web/nginx.conf", "x", "second");
+    commit(&f.author, "other/a", "y", "third");
+    push(&f.author);
+    f.agent.update().await.unwrap();
+    let second = f.agent.head().await.unwrap().hash;
+
+    let mut changed = f.agent.changed_between(&first, &second).await.unwrap();
+    changed.sort();
+    assert_eq!(changed, ["other/a", "web/nginx.conf"]);
+    assert!(
+        f.agent
+            .changed_between(&second, &second)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A commit that is not in the repository is an error, not an empty list.
+    assert!(
+        f.agent
+            .changed_between(&"0".repeat(40), &second)
+            .await
+            .is_err()
+    );
+}
