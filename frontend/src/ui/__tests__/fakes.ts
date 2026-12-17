@@ -38,6 +38,7 @@ export function fakeGateways() {
         version: '1.1.0', isRunning: true, lastSync: null, lastCommitHash: 'abcdef123', lastCommitMessage: 'init',
       }),
       listServices: vi.fn().mockResolvedValue([{ name: 'web', status: 'unhealthy', lastUpdated: null }]),
+      listSyncStates: vi.fn().mockResolvedValue({}),
       sync: vi.fn().mockResolvedValue(undefined),
       deploy: vi.fn().mockResolvedValue(undefined),
     },

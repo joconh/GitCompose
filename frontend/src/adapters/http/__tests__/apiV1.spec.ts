@@ -23,6 +23,12 @@ describe('API v1 adapter', () => {
       { version: '1.1.0', isRunning: false, lastSync: null, lastCommitHash: null, lastCommitMessage: null })
   })
 
+  it('maps the sync states by service and shows a state it does not know as unknown', async () => {
+    const http = client([{ name: 'web', state: 'out_of_sync' }, { name: 'db', state: 'brand_new' }])
+    await expect(api(http).services.listSyncStates()).resolves.toEqual({ web: 'out_of_sync', db: 'unknown' })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/sync/services')
+  })
+
   it('maps services, containers and secrets', async () => {
     await expect(api(client([{ name: 'web', status: 'running' }])).services.listServices())
       .resolves.toEqual([{ name: 'web', status: 'running', lastUpdated: null }])

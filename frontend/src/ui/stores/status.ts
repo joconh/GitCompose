@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { deployAndRefresh, syncAndRefresh } from '../../application/useCases'
 import type { Service } from '../../domain/service'
+import type { SyncState } from '../../domain/sync'
 import type { SystemStatus } from '../../domain/system'
 import { useGateways } from '../gateways'
 import { useNotificationStore } from './notifications'
@@ -16,6 +17,7 @@ export const useStatusStore = defineStore('status', () => {
   })
   const services = ref<Service[]>([])
   const syncing = ref(false)
+  const syncStates = ref<Record<string, SyncState>>({})
 
   async function fetchStatus() {
     try {
@@ -31,10 +33,18 @@ export const useStatusStore = defineStore('status', () => {
       console.error(error)
     }
   }
+  async function fetchSyncStates() {
+    try {
+      syncStates.value = await gateway.listSyncStates()
+    } catch (error) {
+      console.error(error)
+    }
+  }
   async function triggerSync() {
     syncing.value = true
     try {
       system.value = await syncAndRefresh(gateway)
+      void fetchSyncStates()
     } catch (error) {
       console.error(error)
       notifications.error(`Sync failed: ${reason(error)}`)
@@ -45,11 +55,14 @@ export const useStatusStore = defineStore('status', () => {
   async function deploy(name: string) {
     try {
       services.value = await deployAndRefresh(gateway, name)
+      void fetchSyncStates()
     } catch (error) {
       console.error(error)
       notifications.error(`Deploy failed: ${reason(error)}`)
     }
   }
 
-  return { system, services, syncing, fetchStatus, fetchServices, triggerSync, deploy }
+  return {
+    system, services, syncing, syncStates, fetchStatus, fetchServices, fetchSyncStates, triggerSync, deploy,
+  }
 })

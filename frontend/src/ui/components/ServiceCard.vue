@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatDateTime } from '../../domain/format'
 import type { Service } from '../../domain/service'
-import { badgeClass, cardClass } from '../statusStyles'
+import { syncLabel } from '../../domain/sync'
+import { badgeClass, cardClass, syncClass } from '../statusStyles'
 import { useStatusStore } from '../stores/status'
 
 const props = defineProps<{ service: Service }>()
@@ -14,6 +15,7 @@ const isDeploying = ref(false)
 
 const statusClass = computed(() =>
   isDeploying.value ? 'border-blue-500/50 animate-pulse' : cardClass(props.service.status))
+const sync = computed(() => store.syncStates[props.service.name])
 const lastDeployed = computed(() => formatDateTime(props.service.lastUpdated, 'short', 'Unknown'))
 
 const handleDeploy = async () => {
@@ -43,6 +45,15 @@ const goToDetail = () => router.push(`/service/${props.service.name}`)
       </span>
     </div>
     
+    <div v-if="sync" class="mb-3">
+      <span
+        data-testid="sync-state"
+        :class="['text-xs px-2 py-0.5 rounded font-semibold border', syncClass(sync)]"
+      >
+        {{ syncLabel(sync) }}
+      </span>
+    </div>
+
     <div class="mb-4">
       <span class="text-xs text-gray-500 uppercase tracking-wider font-semibold block mb-1">
         Started At

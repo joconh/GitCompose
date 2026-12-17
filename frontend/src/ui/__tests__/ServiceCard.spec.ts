@@ -45,3 +45,27 @@ describe('ServiceCard', () => {
     expect(useNotificationStore().messages.map((m) => m.text)).toEqual(['Deploy failed: boom'])
   })
 })
+
+describe('ServiceCard sync state', () => {
+  it('shows nothing until the sync state is known', async () => {
+    const { wrapper } = await render(ServiceCard, { props: { service } })
+    expect(wrapper.find('[data-testid="sync-state"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['synced', 'Synced', 'text-green-300'],
+    ['out_of_sync', 'Out of sync', 'text-yellow-300'],
+    ['failed', 'Failed', 'text-red-300'],
+    ['progressing', 'Progressing', 'text-blue-300'],
+  ])('shows %s', async (state, label, colour) => {
+    const fakes = fakeGateways()
+    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': state })
+    const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
+    const store = (await import('../stores/status')).useStatusStore()
+    await store.fetchSyncStates()
+    await flushPromises()
+    const badge = wrapper.find('[data-testid="sync-state"]')
+    expect(badge.text()).toBe(label)
+    expect(badge.classes()).toContain(colour)
+  })
+})
