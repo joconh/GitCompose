@@ -72,13 +72,19 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
       },
       async listSyncStates() {
         const dtos = await call<Dto['ServiceSyncDto'][]>(http.get(`${ROOT}/sync/services`))
-        return Object.fromEntries(dtos.map((s) => [s.name, { state: parseSyncState(s.state), policy: parseSyncPolicy(s.policy) }]))
+        return Object.fromEntries(dtos.map((s) => [s.name, { state: parseSyncState(s.state), policy: parseSyncPolicy(s.policy), pausedAt: s.paused_at ?? null }]))
       },
       async sync() {
         await call(http.post(`${ROOT}/sync`))
       },
       async deploy(name) {
         await call(http.post(`${serviceUrl(name)}/deployments`))
+      },
+      async rollback(name, commit) {
+        await call(http.post(`${serviceUrl(name)}/rollback`, { commit }))
+      },
+      async resume(name) {
+        await call(http.post(`${serviceUrl(name)}/resume`))
       },
     },
     inspector: {

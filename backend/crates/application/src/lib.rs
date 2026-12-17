@@ -11,6 +11,7 @@ mod inspect;
 mod migrate;
 mod operate;
 mod prune;
+mod rollback;
 mod status;
 mod sync;
 
@@ -22,6 +23,7 @@ pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
 pub use operate::ContainerOperator;
 pub use prune::Pruner;
+pub use rollback::Rollbacks;
 pub use status::{ServiceSync, SyncStatuses};
 pub use sync::{SyncStatus, Synchronizer};
 

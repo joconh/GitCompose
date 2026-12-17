@@ -86,6 +86,27 @@ impl Deployer {
     /// failed, so that it is never lost.
     pub async fn deploy_with(&self, name: &str, trigger: Trigger, recreate: bool) -> Result<()> {
         let service = find_service(self.deps.catalog.as_ref(), name).await?;
+        self.run(service, trigger, recreate, None).await
+    }
+
+    /// Deploys the files of an earlier commit, laid out as `service` says.
+    /// A failure is not retried: the service is paused, and a retry would
+    /// deploy what Git has now.
+    pub async fn deploy_snapshot(&self, service: ServiceDefinition, commit: &str) -> Result<()> {
+        self.run(service, Trigger::Rollback, false, Some(commit.to_string()))
+            .await
+    }
+
+    /// `commit` is what the deploy is recorded against, when it is not what
+    /// Git has now.
+    async fn run(
+        &self,
+        service: ServiceDefinition,
+        trigger: Trigger,
+        recreate: bool,
+        commit: Option<String>,
+    ) -> Result<()> {
+        let name = service.name.as_str();
         let lock = self
             .locks
             .lock()
@@ -100,8 +121,15 @@ impl Deployer {
         if active.is_err() || self.closing.load(Ordering::SeqCst) {
             let error = self.skip(name).await;
             let now = self.deps.clock.now();
-            self.remember(name, trigger, now, Outcome::Skipped, error.to_string())
-                .await;
+            self.remember(
+                name,
+                trigger,
+                now,
+                Outcome::Skipped,
+                error.to_string(),
+                &commit,
+            )
+            .await;
             return Err(error);
         }
 
@@ -122,10 +150,11 @@ impl Deployer {
             Err(error) if printed.is_empty() => (Outcome::Failed, error.to_string()),
             Err(error) => (Outcome::Failed, format!("{printed}\n\n{error}")),
         };
-        self.remember(name, trigger, started, outcome, output).await;
+        self.remember(name, trigger, started, outcome, output, &commit)
+            .await;
         match &result {
             Ok(()) => {
-                self.keep_compose(name, compose).await;
+                self.keep_compose(name, compose, &commit).await;
                 self.forget_retry(name).await;
                 self.deps
                     .notifier
@@ -133,7 +162,11 @@ impl Deployer {
                     .await
             }
             Err(error) => {
-                let next = self.plan_retry(name, recreate).await;
+                let next = if commit.is_some() {
+                    "It stays paused: roll back again, or resume it.".to_string()
+                } else {
+                    self.plan_retry(name, recreate).await
+                };
                 self.deps
                     .notifier
                     .failure(&format!("Deployment failed for `{name}`:\n{error}\n{next}"))
@@ -144,12 +177,9 @@ impl Deployer {
     }
 
     /// What the diff is later made against. Best effort, like the history.
-    async fn keep_compose(&self, name: &str, compose: Option<String>) {
+    async fn keep_compose(&self, name: &str, compose: Option<String>, commit: &Option<String>) {
         let Some(content) = compose else { return };
-        let commit = match self.deps.git.head().await {
-            Ok(commit) => commit.hash,
-            Err(_) => "unknown".into(),
-        };
+        let commit = self.commit_of(commit).await;
         let deployed = DeployedCompose { commit, content };
         if let Err(error) = self.deps.deployed.save(name, &deployed).await {
             tracing::warn!(service = name, %error, "could not keep the deployed compose file");
@@ -208,11 +238,9 @@ impl Deployer {
         started_at: DateTime<Utc>,
         outcome: Outcome,
         output: String,
+        commit: &Option<String>,
     ) {
-        let commit = match self.deps.git.head().await {
-            Ok(commit) => commit.hash,
-            Err(_) => "unknown".into(),
-        };
+        let commit = self.commit_of(commit).await;
         let record = DeployRecord {
             service: name.into(),
             commit,
@@ -224,6 +252,17 @@ impl Deployer {
         };
         if let Err(error) = self.deps.history.record(&record).await {
             tracing::warn!(service = name, %error, "could not record the deploy");
+        }
+    }
+
+    /// The given commit, or the one Git is at.
+    async fn commit_of(&self, given: &Option<String>) -> String {
+        if let Some(commit) = given {
+            return commit.clone();
+        }
+        match self.deps.git.head().await {
+            Ok(commit) => commit.hash,
+            Err(_) => "unknown".into(),
         }
     }
 

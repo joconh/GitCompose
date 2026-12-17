@@ -15,6 +15,8 @@ pub enum Trigger {
     Retry,
     /// The agent repaired a service that drifted from Git (self-heal).
     Heal,
+    /// Someone deployed the files of an earlier commit.
+    Rollback,
 }
 
 impl Trigger {
@@ -24,13 +26,20 @@ impl Trigger {
             Self::Manual => "manual",
             Self::Retry => "retry",
             Self::Heal => "heal",
+            Self::Rollback => "rollback",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Sync, Self::Manual, Self::Retry, Self::Heal]
-            .into_iter()
-            .find(|t| t.as_str() == value)
+        [
+            Self::Sync,
+            Self::Manual,
+            Self::Retry,
+            Self::Heal,
+            Self::Rollback,
+        ]
+        .into_iter()
+        .find(|t| t.as_str() == value)
     }
 }
 

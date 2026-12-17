@@ -72,6 +72,27 @@ pub async fn deploy(State(state): State<ApiState>, Path(name): Path<String>) -> 
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(post, path = "/api/v1/services/{name}/rollback", request_body = RollbackRequest,
+    params(("name" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody),
+        (status = 502, body = ErrorBody)))]
+pub async fn rollback(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+    Json(request): Json<RollbackRequest>,
+) -> NoContent {
+    detached(async move { state.rollbacks.rollback(&name, &request.commit).await }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(post, path = "/api/v1/services/{name}/resume",
+    params(("name" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 502, body = ErrorBody)))]
+pub async fn resume(State(state): State<ApiState>, Path(name): Path<String>) -> NoContent {
+    detached(async move { state.rollbacks.resume(&name).await }).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[utoipa::path(get, path = "/api/v1/services/{name}/containers",
     params(("name" = String, Path)), responses((status = 200, body = Vec<ContainerDto>)))]
 pub async fn containers(

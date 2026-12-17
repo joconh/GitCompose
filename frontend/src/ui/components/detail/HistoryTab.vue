@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { formatDuration, shortCommit, type Deploy } from '../../../domain/deploy'
 import { formatDateTime } from '../../../domain/format'
 import { useGateways } from '../../gateways'
+import { useStatusStore } from '../../stores/status'
 
 const props = defineProps<{ service: string }>()
 
 const { inspector } = useGateways()
+const store = useStatusStore()
 const deploys = ref<Deploy[]>([])
+/** The deploy being rolled back to, once asked to confirm. */
+const confirming = ref<string | null>(null)
 const loading = ref(true)
 const failed = ref(false)
 
@@ -17,16 +21,31 @@ const outcomeClass: Record<Deploy['outcome'], string> = {
   skipped: 'text-gray-400 bg-gray-700/50 border-gray-600/50',
 }
 
-onMounted(async () => {
+async function load() {
   try {
     deploys.value = await inspector.listDeploys(props.service)
+    failed.value = false
   } catch (error) {
     console.error(error)
     failed.value = true
   } finally {
     loading.value = false
   }
+}
+
+onMounted(load)
+
+/** What runs now is the newest success; only earlier ones can be rolled back to. */
+const rollbackTargets = computed(() => {
+  const succeeded = deploys.value.filter((d) => d.outcome === 'succeeded')
+  const current = succeeded[0]?.commit
+  return new Set(succeeded.filter((d) => d.commit !== current).map((d) => d.startedAt))
 })
+
+async function rollBack(deploy: Deploy) {
+  confirming.value = null
+  if (await store.rollback(props.service, deploy.commit)) await load()
+}
 </script>
 
 <template>
@@ -51,6 +70,21 @@ onMounted(async () => {
           <span class="text-gray-500">{{ formatDuration(deploy.startedAt, deploy.finishedAt) }}</span>
           <span class="text-gray-400">{{ deploy.trigger }}</span>
           <span class="font-mono text-gray-400" :title="deploy.commit">{{ shortCommit(deploy.commit) }}</span>
+          <span v-if="rollbackTargets.has(deploy.startedAt)" class="ml-auto">
+            <button
+              v-if="confirming !== deploy.startedAt"
+              data-testid="rollback"
+              class="text-xs text-gray-400 hover:text-white underline"
+              @click="confirming = deploy.startedAt"
+            >Roll back</button>
+            <span v-else class="text-xs">
+              <span class="text-yellow-300">Deploy this and pause the service?</span>
+              <button data-testid="rollback-confirm" class="ml-2 text-yellow-300 hover:text-white underline"
+                @click="rollBack(deploy)">Confirm</button>
+              <button data-testid="rollback-cancel" class="ml-2 text-gray-400 hover:text-white underline"
+                @click="confirming = null">Cancel</button>
+            </span>
+          </span>
         </div>
         <details v-if="deploy.output" class="mt-2">
           <summary class="text-xs text-gray-500 cursor-pointer hover:text-gray-300">Output</summary>

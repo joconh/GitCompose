@@ -20,6 +20,8 @@ export function parseSyncPolicy(value: string): SyncPolicy {
 export interface ServiceSync {
   state: SyncState
   policy: SyncPolicy
+  /** The commit it is held at after a rollback, if it is. */
+  pausedAt: string | null
 }
 
 /** A state this version does not know is shown as unknown, not hidden. */

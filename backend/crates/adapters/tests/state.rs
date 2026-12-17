@@ -38,3 +38,27 @@ async fn lists_the_deployed_services_and_forgets_one() {
     assert_eq!(store.names().await.unwrap(), ["web"]);
     assert_eq!(store.last("api").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn keeps_a_pause_until_resumed() {
+    use git_compose_application::ports::{Pause, Pauses};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let pause = |commit: &str| Pause {
+        service: "web".into(),
+        commit: commit.into(),
+        since: "2026-03-10T09:00:00.250Z".parse().unwrap(),
+    };
+    {
+        let store = SqliteStore::open(&path, 50).unwrap();
+        assert_eq!(store.get("web").await.unwrap(), None);
+        store.pause(&pause("c1")).await.unwrap();
+        // Rolling back again replaces the pause.
+        store.pause(&pause("c0")).await.unwrap();
+    }
+    let store = SqliteStore::open(&path, 50).unwrap();
+    assert_eq!(store.get("web").await.unwrap(), Some(pause("c0")));
+    store.resume("web").await.unwrap();
+    store.resume("web").await.unwrap();
+    assert_eq!(store.get("web").await.unwrap(), None);
+}

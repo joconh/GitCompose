@@ -49,7 +49,10 @@ impl Healer {
         let services = self.catalog.list().await?;
         let mut healed = Vec::new();
         for sync in self.statuses.all().await? {
-            if sync.state != SyncState::OutOfSync || sync.policy == SyncPolicy::Manual {
+            if sync.state != SyncState::OutOfSync
+                || sync.policy == SyncPolicy::Manual
+                || sync.paused.is_some()
+            {
                 continue;
             }
             let Some(service) = services.iter().find(|s| s.name == sync.name) else {

@@ -125,3 +125,24 @@ services:
 - A `manual` service is never healed.
 - If the repair fails, the usual retries take over; it is not tried again on
   every pass. The deploy shows in **History** as `heal`.
+
+## Roll back a service
+
+A deploy broke something and the fix is not ready? Open the service, go to
+**History** and press **Roll back** on an earlier successful deploy.
+
+- The agent deploys the files of that service **as they were at that commit**,
+  compose file and mounted files included. The rest of the repository is
+  untouched.
+- The service is then **paused**: nothing deploys it by itself, not a sync, not
+  the webhook, not self-heal, not a retry. The card shows **Paused at `abc1234`**.
+- Press **Resume** when the fix is in Git. The agent deploys what Git has now and
+  manages the service again. **Redeploy** also deploys what Git has now but
+  keeps the pause.
+- Only a commit the service was successfully deployed at can be chosen, and
+  only among its last 50 deploys.
+- If the rollback itself fails, the service stays paused, so that no retry puts
+  the broken version back. Roll back again, or resume it.
+- The old files run from a copy kept in the state directory
+  (`<STATE_DIR>/rollback/<service>`), not from the Git work tree, so a bind
+  mount of a relative path points at that copy while the service is paused.

@@ -15,6 +15,10 @@ export interface ServiceGateway {
   listSyncStates(): Promise<Record<string, ServiceSync>>
   sync(): Promise<void>
   deploy(name: string): Promise<void>
+  /** Deploys the files of an earlier successful deploy and holds the service there. */
+  rollback(name: string, commit: string): Promise<void>
+  /** Ends the pause and deploys what Git has now. */
+  resume(name: string): Promise<void>
 }
 
 export interface ServiceInspector {

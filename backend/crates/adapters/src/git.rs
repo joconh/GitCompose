@@ -247,6 +247,73 @@ fn paths_of(diff: &git2::Diff) -> Vec<String> {
     paths
 }
 
+/// Writes `directory` of `commit` into `dest`. Only files are written: links
+/// and submodules are left out. It is built beside `dest` and swapped in, so a
+/// failure leaves `dest` as it was.
+fn export_directory(config: &GitConfig, commit: &str, directory: &str, dest: &Path) -> Result<()> {
+    let repo = open(config)?;
+    let root = repo
+        .revparse_single(commit)
+        .and_then(|object| object.peel_to_tree())
+        .map_err(external)?;
+    let tree = if directory.is_empty() {
+        root
+    } else {
+        let entry = root
+            .get_path(Path::new(directory))
+            .map_err(|_| Error::NotFound(format!("{directory} at {commit}")))?;
+        entry
+            .to_object(&repo)
+            .and_then(|object| object.peel_to_tree())
+            .map_err(external)?
+    };
+    let parent = dest
+        .parent()
+        .ok_or_else(|| Error::Invalid("The destination has no parent".into()))?;
+    fs::create_dir_all(parent).map_err(external)?;
+    let building = parent.join(format!(".building-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&building);
+    let written = write_tree(&repo, &tree, &building);
+    if let Err(error) = written {
+        let _ = fs::remove_dir_all(&building);
+        return Err(error);
+    }
+    let _ = fs::remove_dir_all(dest);
+    fs::rename(&building, dest).map_err(external)
+}
+
+fn write_tree(repo: &Repository, tree: &git2::Tree, to: &Path) -> Result<()> {
+    fs::create_dir_all(to).map_err(external)?;
+    for entry in tree.iter() {
+        let Some(name) = entry
+            .name()
+            .ok()
+            .filter(|n| !n.contains(['/', '\\']) && *n != "..")
+        else {
+            continue;
+        };
+        match entry.kind() {
+            Some(git2::ObjectType::Blob) if entry.filemode() != 0o120000 => {
+                let blob = repo.find_blob(entry.id()).map_err(external)?;
+                let path = to.join(name);
+                fs::write(&path, blob.content()).map_err(external)?;
+                #[cfg(unix)]
+                if entry.filemode() == 0o100755 {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                        .map_err(external)?;
+                }
+            }
+            Some(git2::ObjectType::Tree) => {
+                let sub = repo.find_tree(entry.id()).map_err(external)?;
+                write_tree(repo, &sub, &to.join(name))?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn head_commit(config: &GitConfig) -> Result<Commit> {
     let repo = open(config)?;
     let commit = repo
@@ -294,5 +361,12 @@ impl GitRepository for LibGit {
         let config = self.config.clone();
         let (from, to) = (from.to_string(), to.to_string());
         blocking(move || changed_files(&config, &from, &to)).await
+    }
+
+    async fn export(&self, commit: &str, directory: &str, dest: &str) -> Result<()> {
+        let config = self.config.clone();
+        let (commit, directory, dest) =
+            (commit.to_string(), directory.to_string(), dest.to_string());
+        blocking(move || export_directory(&config, &commit, &directory, Path::new(&dest))).await
     }
 }
