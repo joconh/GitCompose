@@ -5,14 +5,15 @@ Docker host. Milestones are in order; each ships as a minor version.
 
 ## Where it stands
 
-The agent polls Git, runs `docker compose up -d` for services whose files
-changed, retries failures, keeps a history, and shows whether each service
-matches Git. What is still missing, mostly in 1.4:
+The agent polls Git (and a signed push webhook), runs `docker compose up -d`
+for services whose files changed, retries failures, keeps a history, and shows
+whether each service matches Git. Release 1.3.0 also lets you control it: a
+manual or automatic sync policy per service, self-heal, prune, rollback with a
+pause, deploy order and hooks, and flags for a changed secret or a newer image.
 
-- Deleting a service directory leaves its containers running.
-- Nothing is redeployed when a service drifts from Git; it is only shown.
-- Manual changes on the server are shown as drift, not compared in detail.
-- Changed vault secrets are only noticed through the sync status.
+Milestones 1.3 and 1.4 shipped together in 1.3.0, so there is no 1.4.0.
+Upgrading from 1.2 needs one change: see
+[upgrading to 1.3](./docs/guides/upgrading-to-1.3.md).
 
 ## 1.1: CI and releases
 
@@ -40,7 +41,7 @@ Needed before the sync status can be trusted.
 - [x] Report duplicate service names
 - [x] Recover interrupted migrations; check free disk space first
 
-## 1.3: see the state
+## 1.3: see the state (released in 1.3.0)
 
 - [x] Sync status per service: `Synced`, `OutOfSync`, `Failed`, `Progressing`
 - [x] Drift detection, comparing `docker compose config --hash` with the containers'
@@ -52,7 +53,7 @@ Needed before the sync status can be trusted.
 - [x] Signed (HMAC) push webhook; polling stays as the fallback (GitHub and
   Gitea; GitLab sends a token, not a signature, and is not supported)
 
-## 1.4: control
+## 1.4: control (released in 1.3.0)
 
 - [x] Sync policy per service: automatic or manual (`gitcompose.sync` label)
 - [x] Self-heal: redeploy when drift is found (opt in, `gitcompose.self_heal`)

@@ -59,7 +59,7 @@ For GitHub's `SSH_KNOWN_HOSTS` lines, see
 ```yaml
 services:
   git-compose-agent:
-    image: ghcr.io/joconh/gitcompose:1.2.1   # or :latest for the newest release
+    image: ghcr.io/joconh/gitcompose:1.3.0   # or :latest for the newest release
     container_name: git-compose-agent
     restart: unless-stopped
     stop_grace_period: 1h
