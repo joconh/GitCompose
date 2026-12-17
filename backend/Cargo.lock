@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "git-compose-adapters"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "git-compose-application"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "git-compose-domain"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "chrono",
  "regex",
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "git-compose-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "axum",
  "dotenvy",
