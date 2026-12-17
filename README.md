@@ -71,7 +71,7 @@ npm run api:types      # after changing the API
 Images are published to the GitHub container registry:
 
 ```bash
-docker pull ghcr.io/joconh/gitcompose:1.2.0   # a version, or :latest
+docker pull ghcr.io/joconh/gitcompose:1.2.1   # a version, or :latest
 ```
 
 A release is started by hand. A maintainer raises `version` under

@@ -19,7 +19,7 @@
 <nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html" aria-current="page">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#webhook">Push webhook next release</a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#webhook">Push webhook </a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
 <h1>Deploys</h1>
 <p class="lead">What the agent does when Git changes, what it shows you, and what it does when something fails.</p>
 
@@ -40,7 +40,7 @@
 </ol>
 <p>On <code>SIGTERM</code> or <code>SIGINT</code> the agent refuses new deploys (<code>503</code>, plus a notification naming the service), waits for the running ones and exits. A second signal exits at once.</p>
 
-<h2 id="webhook">Push webhook <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<h2 id="webhook">Push webhook </h2>
 <p>Polling is the fallback. With a webhook the agent syncs as soon as you push. Set <code>WEBHOOK_SECRET</code> (at least 16 characters, for example <code>openssl rand -hex 32</code>) and restart. Without it the endpoint does not exist.</p>
 <p>In GitHub, open the repository's <strong>Settings, Webhooks, Add webhook</strong>:</p>
 <ul>
