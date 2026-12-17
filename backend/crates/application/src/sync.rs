@@ -4,6 +4,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use git_compose_domain::changes::affected_services;
 use git_compose_domain::deploy::{Trigger, needs_recreate};
+use git_compose_domain::service::duplicate_names;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::deploy::Deployer;
@@ -125,6 +126,14 @@ impl Synchronizer {
             .iter()
             .map(|s| (s.name.as_str(), s.directory.as_str()))
             .collect();
+        for (name, directories) in duplicate_names(&directories) {
+            let message = format!(
+                "Several directories are named `{name}`: {}.\nThey share one Compose project; rename all but one.",
+                directories.join(", ")
+            );
+            tracing::error!(service = name, "{message}");
+            self.notifier.failure(&message).await;
+        }
         for name in affected_services(&changed, &directories) {
             // Compose does not notice a changed file that is only mounted.
             let recreate = services.iter().find(|s| s.name == name).is_some_and(|s| {

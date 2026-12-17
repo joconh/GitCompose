@@ -227,3 +227,20 @@ async fn only_the_service_whose_file_changed_is_recreated() {
     // Deployed in the order the catalog lists them: web, then api.
     assert_eq!(recreated(&world), [true, false]);
 }
+
+#[tokio::test]
+async fn duplicate_service_names_are_reported() {
+    let world = World::default();
+    world.add_service("web", "a");
+    world.with(|s| {
+        s.services
+            .push(git_compose_application::ports::ServiceDefinition {
+                name: "web".into(),
+                directory: "old/web".into(),
+                compose_path: "/data/old/web/docker-compose.yml".into(),
+            });
+        s.changed_files = vec!["web/f".into()];
+    });
+    world.synchronizer().run().await.unwrap();
+    assert!(world.happened("notify error: Several directories are named `web`: old/web, web."));
+}

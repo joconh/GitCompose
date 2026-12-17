@@ -112,3 +112,14 @@ fn uptime_column_shows_the_state_when_not_running() {
     assert_eq!(display_uptime(&running, now()), "5s");
     assert_eq!(display_uptime(&snapshot("exited", None), now()), "exited");
 }
+
+#[test]
+fn reports_names_shared_by_several_directories() {
+    use git_compose_domain::service::duplicate_names;
+    let services = [("web", "b/web"), ("db", "db"), ("web", "a/web")];
+    assert_eq!(
+        duplicate_names(&services),
+        vec![("web", vec!["a/web", "b/web"])]
+    );
+    assert!(duplicate_names(&[("web", "web"), ("db", "db")]).is_empty());
+}

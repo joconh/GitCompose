@@ -61,3 +61,21 @@ pub fn aggregate(containers: &[ContainerSnapshot]) -> ServiceSummary {
         last_started,
     }
 }
+
+/// Names used by more than one directory, with those directories, both in
+/// sorted order. Compose projects are named after the directory, so such
+/// services would share containers.
+pub fn duplicate_names<'a>(services: &[(&'a str, &'a str)]) -> Vec<(&'a str, Vec<&'a str>)> {
+    let mut by_name: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    for (name, directory) in services {
+        by_name.entry(name).or_default().push(directory);
+    }
+    by_name
+        .into_iter()
+        .filter(|(_, directories)| directories.len() > 1)
+        .map(|(name, mut directories)| {
+            directories.sort_unstable();
+            (name, directories)
+        })
+        .collect()
+}
