@@ -5,6 +5,7 @@ use git_compose_application::ports::StatsSample;
 use git_compose_application::{
     Backup, ContainerView, SecretAudit, ServiceSync, ServiceView, SyncStatus,
 };
+use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -239,6 +240,32 @@ impl From<StatsSample> for StatsDto {
             cpu: s.cpu_percent,
             memory: s.memory,
             memory_limit: s.memory_limit,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct DeployDto {
+    commit: String,
+    /// `sync`, `manual` or `retry`.
+    trigger: String,
+    started_at: String,
+    finished_at: String,
+    /// `succeeded`, `failed` or `skipped`.
+    outcome: String,
+    /// What Compose printed, with secrets removed.
+    output: String,
+}
+
+impl From<DeployRecord> for DeployDto {
+    fn from(record: DeployRecord) -> Self {
+        Self {
+            commit: record.commit,
+            trigger: record.trigger.as_str().into(),
+            started_at: timestamp(record.started_at),
+            finished_at: timestamp(record.finished_at),
+            outcome: record.outcome.as_str().into(),
+            output: record.output,
         }
     }
 }

@@ -12,7 +12,9 @@ use axum::Router;
 use axum::middleware;
 use axum::routing::{delete, get, post};
 use git_compose_application::ports::{ContainerControl, ContainerStreams, SystemMaintenance};
-use git_compose_application::{Backups, Deployer, Inspector, SyncStatuses, Synchronizer};
+use git_compose_application::{
+    Backups, DeployLog, Deployer, Inspector, SyncStatuses, Synchronizer,
+};
 use utoipa::OpenApi;
 
 pub use auth::AuthConfig;
@@ -23,6 +25,7 @@ pub struct ApiState {
     deployer: Arc<Deployer>,
     inspector: Arc<Inspector>,
     statuses: Arc<SyncStatuses>,
+    deploy_log: Arc<DeployLog>,
     backups: Arc<Backups>,
     control: Arc<dyn ContainerControl>,
     streams: Arc<dyn ContainerStreams>,
@@ -37,6 +40,7 @@ impl ApiState {
         deployer: Arc<Deployer>,
         inspector: Arc<Inspector>,
         statuses: Arc<SyncStatuses>,
+        deploy_log: Arc<DeployLog>,
         backups: Arc<Backups>,
         control: Arc<dyn ContainerControl>,
         streams: Arc<dyn ContainerStreams>,
@@ -48,6 +52,7 @@ impl ApiState {
             deployer,
             inspector,
             statuses,
+            deploy_log,
             backups,
             control,
             streams,
@@ -68,6 +73,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/services/{name}/containers", get(handlers::containers))
         .route("/services/{name}/files", get(handlers::files))
         .route("/services/{name}/secrets", get(handlers::secrets))
+        .route("/services/{name}/deploys", get(handlers::deploys))
         .route("/services/{name}/backups", get(handlers::backups))
         .route(
             "/services/{name}/backups/{backup}",
@@ -113,6 +119,7 @@ pub fn router(state: ApiState) -> Router {
         handlers::containers,
         handlers::files,
         handlers::secrets,
+        handlers::deploys,
         handlers::backups,
         handlers::delete_backup,
         handlers::container_action,

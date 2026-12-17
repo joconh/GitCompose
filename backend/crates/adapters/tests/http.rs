@@ -27,6 +27,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
         deployer.clone(),
         Arc::new(world.inspector()),
         Arc::new(world.statuses_for(deployer.clone())),
+        Arc::new(world.deploy_log()),
         Arc::new(world.backups()),
         world.arc(),
         world.arc(),
@@ -98,6 +99,7 @@ async fn everything_but_login_needs_a_session() {
         (Method::GET, "/api/v1/status"),
         (Method::GET, "/api/v1/services"),
         (Method::GET, "/api/v1/sync/services"),
+        (Method::GET, "/api/v1/services/web/deploys"),
         (Method::POST, "/api/v1/sync"),
         (Method::POST, "/api/v1/system/prune"),
         (Method::POST, "/api/v1/services/web/deployments"),
@@ -210,6 +212,8 @@ async fn serves_status_services_and_inspection() {
     let (_, sync) = get(&app, &cookie, "/api/v1/sync/services").await;
     // This service's secret is not in the vault, so its hashes cannot be worked out.
     assert_eq!(sync, json!([{ "name": "web", "state": "unknown" }]));
+    let (_, deploys) = get(&app, &cookie, "/api/v1/services/web/deploys").await;
+    assert_eq!(deploys, json!([]));
     let (_, containers) = get(&app, &cookie, "/api/v1/services/web/containers").await;
     assert_eq!(containers[0]["name"], "web-1");
     assert_eq!(containers[0]["migration_enabled"], false);

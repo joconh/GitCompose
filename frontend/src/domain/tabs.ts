@@ -1,4 +1,4 @@
-export type TabId = 'containers' | 'secrets' | 'backups' | 'files' | 'logs'
+export type TabId = 'containers' | 'secrets' | 'backups' | 'files' | 'history' | 'logs'
 export interface Tab {
   id: TabId
   label: string
@@ -13,6 +13,7 @@ export function detailTabs(containers: { migrationEnabled: boolean }[]): Tab[] {
     { id: 'secrets', label: 'Secrets' },
     ...backups,
     { id: 'files', label: 'Files' },
+    { id: 'history', label: 'History' },
     { id: 'logs', label: 'Logs' },
   ]
 }

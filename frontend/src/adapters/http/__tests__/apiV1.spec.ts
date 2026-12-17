@@ -29,6 +29,14 @@ describe('API v1 adapter', () => {
     expect(http.get).toHaveBeenCalledWith('/api/v1/sync/services')
   })
 
+  it('maps the deploys of a service', async () => {
+    const http = client([{ commit: 'abc', trigger: 'manual', started_at: 's', finished_at: 'f',
+      outcome: 'failed', output: 'boom' }])
+    await expect(api(http).inspector.listDeploys('a b')).resolves.toEqual([
+      { commit: 'abc', trigger: 'manual', startedAt: 's', finishedAt: 'f', outcome: 'failed', output: 'boom' }])
+    expect(http.get).toHaveBeenCalledWith('/api/v1/services/a%20b/deploys')
+  })
+
   it('maps services, containers and secrets', async () => {
     await expect(api(client([{ name: 'web', status: 'running' }])).services.listServices())
       .resolves.toEqual([{ name: 'web', status: 'running', lastUpdated: null }])
