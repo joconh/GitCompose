@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Install · git-compose</title>
+<meta name="description" content="Install the git-compose agent with Docker Compose: settings, every environment variable, and the first sync.">
+<meta property="og:title" content="Install · git-compose">
+<meta property="og:description" content="Install the git-compose agent with Docker Compose: settings, every environment variable, and the first sync.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html" aria-current="page">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#requirements">You need</a></li><li><a href="#settings">1. Settings</a></li><li><a href="#variables">All settings</a></li><li><a href="#run">2. Run</a></li><li><a href="#check">3. Check</a></li><li><a href="#security">Security</a></li><li><a href="#vault-check">Checking the vault connection</a></li></ul></aside><article class="doc">
+<h1>Install</h1>
+<p class="lead">Run the agent as a container on the Docker host it should manage.</p>
+
+<div class="note"><p>The numbered image <code>ghcr.io/joconh/gitcompose:1.1.0</code> is the latest release. Sync status, retries, history, diff and the other features marked <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span> are on the main branch and arrive with the next release. Use <code>:latest</code> once it is published.</p></div>
+
+<h2 id="requirements">You need</h2>
+<ul>
+<li>Docker on the host.</li>
+<li>A Git repository where each service is a directory with a <code>docker-compose.yml</code>.</li>
+<li>An SSH key that can read that repository.</li>
+<li>A Bitwarden or Vaultwarden account with an API key, if you use secrets.</li>
+</ul>
+
+<h2 id="settings">1. Settings</h2>
+<p>Create a <code>.env</code> file:</p>
+<pre><code># Required: protects the dashboard and API. Try: openssl rand -hex 32
+ADMIN_TOKEN=a_long_random_value
+
+GIT_REPO_URL=git@github.com:you/your-services.git
+# Seconds between checks
+POLL_INTERVAL=300
+
+# Bitwarden: vault URL, API key and master password
+BW_HOST=https://vault.bitwarden.com
+BW_CLIENTID=user.xxxxxxxx
+BW_CLIENTSECRET=your_client_secret
+BW_PASSWORD=your_master_password
+
+# Optional notifications
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=</code></pre>
+
+<h2 id="variables">All settings</h2>
+<div class="table"><table>
+<thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>ADMIN_TOKEN</code></td><td>required</td><td>Dashboard login</td></tr>
+<tr><td><code>GIT_REPO_URL</code></td><td>none</td><td>Repository to watch; without it nothing is polled</td></tr>
+<tr><td><code>WORK_DIR</code></td><td><code>/data</code></td><td>Where it is cloned</td></tr>
+<tr><td><code>STATE_DIR</code></td><td><code>$WORK_DIR/.git-compose</code></td><td>Where the agent keeps its database (<code>state.db</code>: the deploy history, the last 50 per service, and pending retries). Deleting it loses the history, nothing else</td></tr>
+<tr><td><code>POLL_INTERVAL</code></td><td><code>300</code></td><td>Seconds between checks</td></tr>
+<tr><td><code>SSH_PRIVATE_KEY</code></td><td>none</td><td>Key contents, instead of mounting <code>/root/.ssh/id_rsa</code></td></tr>
+<tr><td><code>SSH_KNOWN_HOSTS</code></td><td>none</td><td><code>known_hosts</code> lines; without them host keys are <strong>not verified</strong></td></tr>
+<tr><td><code>BW_HOST</code></td><td>none</td><td>Vault URL</td></tr>
+<tr><td><code>BW_CLIENTID</code>, <code>BW_CLIENTSECRET</code>, <code>BW_PASSWORD</code></td><td>none</td><td>Vault login</td></tr>
+<tr><td><code>BW_SESSION</code></td><td>none</td><td>An already unlocked session</td></tr>
+<tr><td><code>BW_CA_FILE</code></td><td>none</td><td>CA certificate for a self-signed vault (path in the container)</td></tr>
+<tr><td><code>BW_INSECURE_TLS</code></td><td><code>false</code></td><td>Skips TLS verification of the vault</td></tr>
+<tr><td><code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code></td><td>none</td><td>Notifications; both are needed</td></tr>
+<tr><td><code>COOKIE_SECURE</code></td><td><code>false</code></td><td>Set <code>true</code> behind HTTPS</td></tr>
+<tr><td><code>PORT</code></td><td><code>8000</code></td><td>Listening port</td></tr>
+<tr><td><code>STATIC_DIR</code></td><td><code>static</code></td><td>Dashboard files</td></tr>
+<tr><td><code>RUST_LOG</code></td><td><code>info</code></td><td>Log level</td></tr>
+</tbody></table></div>
+<p>For GitHub's <code>SSH_KNOWN_HOSTS</code> lines, see <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints">GitHub's SSH key fingerprints</a>.</p>
+
+<h2 id="run">2. Run</h2>
+<pre><code>services:
+  git-compose-agent:
+    image: ghcr.io/joconh/gitcompose:1.1.0   # or :latest for the newest release
+    container_name: git-compose-agent
+    restart: unless-stopped
+    stop_grace_period: 1h
+    # The image already checks GET /api/v1/health; `docker ps` shows the result.
+    ports:
+      - &quot;8000:8000&quot;
+    env_file: .env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOME}/.ssh/id_rsa:/root/.ssh/id_rsa:ro
+      - git-compose-data:/data
+
+volumes:
+  git-compose-data:</code></pre>
+<pre><code>docker compose up -d</code></pre>
+<p>With <code>docker run</code>, the equivalent of <code>stop_grace_period: 1h</code> is <code>--stop-timeout=3600</code>.</p>
+<ul>
+<li><strong>Keep the long stop timeout.</strong> On stop, the agent finishes running deploys and migrations. Docker's default of 10 seconds would kill it in the middle.</li>
+<li><strong>Keep this file out of the repository the agent watches.</strong> Deploying itself, it would wait for a deploy that is waiting for it to stop.</li>
+</ul>
+
+<h2 id="check">3. Check</h2>
+<p>Open <code>http://&lt;server&gt;:8000</code>, log in with <code>ADMIN_TOKEN</code> and press <strong>Force Sync</strong>. The status card shows the latest commit. <code>docker logs git-compose-agent</code> shows any problem.</p>
+<p>The first clone deploys nothing. Use <strong>Redeploy</strong> for each service you want started, or push a change.</p>
+<p>Next: <a href="services.html">add a service</a> or set up a <a href="reverse-proxy.html">reverse proxy</a>.</p>
+
+<h2 id="security">Security</h2>
+<div class="warn"><ul>
+<li>The Docker socket gives the agent <strong>full control of the host</strong>.</li>
+<li>Serve the dashboard over HTTPS and set <code>COOKIE_SECURE=true</code>.</li>
+<li>Use a long random <code>ADMIN_TOKEN</code> (<code>openssl rand -hex 32</code>).</li>
+<li>Set <code>SSH_KNOWN_HOSTS</code>; without it Git host keys are not verified.</li>
+<li>Do not expose the dashboard to the internet without a <a href="reverse-proxy.html">reverse proxy</a>.</li>
+<li>Injected secrets are visible to anyone who can run <code>docker inspect</code>.</li>
+</ul></div>
+<p>To report a vulnerability, use <em>Report a vulnerability</em> in the <a href="https://github.com/joconh/GitCompose/security">Security tab</a>, not a public issue. Only the latest release is supported.</p>
+
+<h2 id="vault-check">Checking the vault connection</h2>
+<p>After changing the Bitwarden CLI, your vault server or its certificate, you can run the same login, unlock and read steps a deploy runs, against your real vault, from your own computer. It prints no secrets. The steps are in the <a href="https://github.com/joconh/GitCompose/blob/main/docs/guides/checking-the-vault.md">vault check guide</a>.</p>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

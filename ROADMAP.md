@@ -5,15 +5,14 @@ Docker host. Milestones are in order; each ships as a minor version.
 
 ## Where it stands
 
-The agent polls Git and runs `docker compose up -d` for services whose files
-changed. It does not compare what Git says with what is running, which is the
-main difference from Argo CD. Known gaps:
+The agent polls Git, runs `docker compose up -d` for services whose files
+changed, retries failures, keeps a history, and shows whether each service
+matches Git. What is still missing, mostly in 1.4:
 
-- A failed deploy is not retried: the commit is already pulled.
-- Changing only a mounted config file may not restart the container.
 - Deleting a service directory leaves its containers running.
-- Manual changes on the server and changed vault secrets go unnoticed.
-- Two directories with the same name collide.
+- Nothing is redeployed when a service drifts from Git; it is only shown.
+- Manual changes on the server are shown as drift, not compared in detail.
+- Changed vault secrets are only noticed through the sync status.
 
 ## 1.1: CI and releases
 

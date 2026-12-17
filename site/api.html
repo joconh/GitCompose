@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>HTTP API · git-compose</title>
+<meta name="description" content="The git-compose HTTP API: authentication, every route, and the error format.">
+<meta property="og:title" content="HTTP API · git-compose">
+<meta property="og:description" content="The git-compose HTTP API: authentication, every route, and the error format.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html" aria-current="page">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#auth">Authentication</a></li><li><a href="#routes">Routes</a></li><li><a href="#errors">Errors</a></li></ul></aside><article class="doc">
+<h1>HTTP API</h1>
+<p class="lead">Everything the dashboard does goes through <code>/api/v1</code>. You can script it too.</p>
+<p>The full description, with message shapes, is printed by:</p>
+<pre><code>git-compose-server openapi</code></pre>
+
+<h2 id="auth">Authentication</h2>
+<p><code>POST /session</code> with <code>{"token": "&lt;ADMIN_TOKEN&gt;"}</code> returns an HttpOnly cookie that every other route needs. Sessions are held in memory, so a restart ends them.</p>
+<pre><code>curl -c jar -H &#x27;content-type: application/json&#x27; \
+  -d &#x27;{&quot;token&quot;:&quot;...&quot;}&#x27; http://localhost:8000/api/v1/session
+curl -b jar http://localhost:8000/api/v1/services</code></pre>
+
+<h2 id="routes">Routes</h2>
+<div class="table"><table>
+<thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>GET /health</code></td><td>Liveness check; needs no session</td></tr>
+<tr><td><code>POST</code>, <code>GET</code>, <code>DELETE /session</code></td><td>Log in, check, log out</td></tr>
+<tr><td><code>GET /status</code></td><td>Agent version, last sync and commit</td></tr>
+<tr><td><code>POST /sync</code></td><td>Sync now</td></tr>
+<tr><td><code>GET /services</code></td><td>Services and their container state</td></tr>
+<tr><td><code>GET /sync/services</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>Sync state of each service: <code>synced</code>, <code>out_of_sync</code>, <code>failed</code>, <code>progressing</code> or <code>unknown</code></td></tr>
+<tr><td><code>POST /services/{name}/deployments</code></td><td>Deploy</td></tr>
+<tr><td><code>GET /services/{name}/deploys</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>Deploy history, newest first</td></tr>
+<tr><td><code>GET /services/{name}/diff</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>The compose file in Git against the last deployed one</td></tr>
+<tr><td><code>GET /services/{name}/containers</code></td><td>Containers</td></tr>
+<tr><td><code>GET /services/{name}/files</code></td><td>Configuration files, as stored in Git</td></tr>
+<tr><td><code>GET /services/{name}/secrets</code></td><td>Which placeholders resolve; never the values</td></tr>
+<tr><td><code>GET /services/{name}/backups</code></td><td>Migration backups</td></tr>
+<tr><td><code>DELETE /services/{name}/backups/{backup}</code></td><td>Delete one</td></tr>
+<tr><td><code>POST /containers/{id}/{action}</code></td><td><code>start</code>, <code>stop</code> or <code>restart</code></td></tr>
+<tr><td><code>GET /containers/{id}/logs</code></td><td>WebSocket: log text</td></tr>
+<tr><td><code>GET /containers/{id}/stats</code></td><td>WebSocket: <code>{cpu, memory, memory_limit}</code></td></tr>
+<tr><td><code>GET /system/usage</code></td><td>Docker disk usage</td></tr>
+<tr><td><code>POST /system/prune</code></td><td>Prune; <code>{"include_volumes": true}</code> also deletes volumes</td></tr>
+</tbody></table></div>
+<p>State changes finish even if the client disconnects.</p>
+
+<h2 id="errors">Errors</h2>
+<pre><code>{ &quot;error&quot;: { &quot;code&quot;: &quot;not_found&quot;, &quot;message&quot;: &quot;Service x not found&quot; } }</code></pre>
+<div class="table"><table>
+<thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>401</td><td>No valid session</td></tr>
+<tr><td>403</td><td><code>Origin</code> does not match <code>Host</code></td></tr>
+<tr><td>404</td><td>No such route or resource</td></tr>
+<tr><td>422</td><td>The request cannot be carried out as given</td></tr>
+<tr><td>502</td><td>Docker, Git, the vault or Compose failed</td></tr>
+<tr><td>503</td><td>The agent is shutting down</td></tr>
+</tbody></table></div>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>
