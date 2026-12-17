@@ -1,7 +1,7 @@
 //! `GitRepository` on libgit2.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -90,6 +90,9 @@ fn open(config: &GitConfig) -> Result<Repository> {
     Repository::open(&config.work_dir).map_err(external)
 }
 
+/// Where a clone is made when the work directory already holds something.
+const CLONE_DIR: &str = ".clone-in-progress";
+
 fn clone(config: &GitConfig) -> Result<bool> {
     if config.work_dir.join(".git").exists() {
         return Ok(false);
@@ -101,6 +104,10 @@ fn clone(config: &GitConfig) -> Result<bool> {
     if let Some(lines) = &config.known_hosts {
         install_known_hosts(lines)?;
     }
+    let occupied = fs::read_dir(&config.work_dir).is_ok_and(|mut entries| entries.next().is_some());
+    if occupied {
+        return clone_beside_existing_files(config, url);
+    }
     let repo = RepoBuilder::new()
         .fetch_options(fetch_options(config))
         .clone(url, &config.work_dir)
@@ -111,6 +118,49 @@ fn clone(config: &GitConfig) -> Result<bool> {
         return Err(Error::Invalid("The repository has no commits yet".into()));
     }
     Ok(true)
+}
+
+/// libgit2 clones only into an empty directory, but the agent keeps its own
+/// database inside the work directory by default, and creates it before the
+/// first clone. So the repository is cloned next to it and then moved in.
+fn clone_beside_existing_files(config: &GitConfig, url: &str) -> Result<bool> {
+    let staging = config.work_dir.join(CLONE_DIR);
+    // Left by a clone that was interrupted.
+    let _ = fs::remove_dir_all(&staging);
+    let outcome = clone_into(config, url, &staging);
+    let _ = fs::remove_dir_all(&staging);
+    outcome.map(|()| true)
+}
+
+fn clone_into(config: &GitConfig, url: &str, staging: &Path) -> Result<()> {
+    let repo = RepoBuilder::new()
+        .fetch_options(fetch_options(config))
+        .clone(url, staging)
+        .map_err(external)?;
+    if repo.is_empty().map_err(external)? {
+        return Err(Error::Invalid("The repository has no commits yet".into()));
+    }
+    drop(repo);
+
+    let mut names = Vec::new();
+    for entry in fs::read_dir(staging).map_err(external)? {
+        names.push(entry.map_err(external)?.file_name());
+    }
+    // Checked first, so that nothing is moved if something would be overwritten.
+    for name in &names {
+        if config.work_dir.join(name).exists() {
+            return Err(Error::Invalid(format!(
+                "Cannot clone: {} already exists in the work directory and the repository has a file of that name",
+                name.to_string_lossy()
+            )));
+        }
+    }
+    // `.git` last: until it is there, the clone does not count as done.
+    names.sort_by_key(|name| name.as_os_str() == ".git");
+    for name in &names {
+        fs::rename(staging.join(name), config.work_dir.join(name)).map_err(external)?;
+    }
+    Ok(())
 }
 
 fn fast_forward(config: &GitConfig) -> Result<Update> {
