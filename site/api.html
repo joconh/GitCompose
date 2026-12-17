@@ -40,10 +40,10 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>GET /status</code></td><td>Agent version, last sync and commit</td></tr>
 <tr><td><code>POST /sync</code></td><td>Sync now</td></tr>
 <tr><td><code>GET /services</code></td><td>Services and their container state</td></tr>
-<tr><td><code>GET /sync/services</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>Sync state of each service: <code>synced</code>, <code>out_of_sync</code>, <code>failed</code>, <code>progressing</code> or <code>unknown</code></td></tr>
+<tr><td><code>GET /sync/services</code></td><td>Sync state of each service: <code>synced</code>, <code>out_of_sync</code>, <code>failed</code>, <code>progressing</code> or <code>unknown</code></td></tr>
 <tr><td><code>POST /services/{name}/deployments</code></td><td>Deploy</td></tr>
-<tr><td><code>GET /services/{name}/deploys</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>Deploy history, newest first</td></tr>
-<tr><td><code>GET /services/{name}/diff</code> <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></td><td>The compose file in Git against the last deployed one</td></tr>
+<tr><td><code>GET /services/{name}/deploys</code></td><td>Deploy history, newest first</td></tr>
+<tr><td><code>GET /services/{name}/diff</code></td><td>The compose file in Git against the last deployed one</td></tr>
 <tr><td><code>GET /services/{name}/containers</code></td><td>Containers</td></tr>
 <tr><td><code>GET /services/{name}/files</code></td><td>Configuration files, as stored in Git</td></tr>
 <tr><td><code>GET /services/{name}/secrets</code></td><td>Which placeholders resolve; never the values</td></tr>
