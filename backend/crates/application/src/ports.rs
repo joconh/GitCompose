@@ -244,6 +244,20 @@ pub trait Notifier: Send + Sync {
 }
 
 /// What was deployed, kept across restarts.
+/// The compose file of the last successful deploy, as written in Git, with
+/// placeholders where the secrets go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeployedCompose {
+    pub commit: String,
+    pub content: String,
+}
+
+#[async_trait]
+pub trait DeployedComposes: Send + Sync {
+    async fn save(&self, service: &str, deployed: &DeployedCompose) -> Result<()>;
+    async fn last(&self, service: &str) -> Result<Option<DeployedCompose>>;
+}
+
 #[async_trait]
 pub trait DeployHistory: Send + Sync {
     async fn record(&self, record: &DeployRecord) -> Result<()>;

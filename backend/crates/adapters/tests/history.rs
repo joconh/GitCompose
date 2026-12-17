@@ -114,3 +114,29 @@ fn refuses_something_that_is_not_a_database() {
     .unwrap();
     assert!(SqliteStore::open(&path, 50).is_err());
 }
+
+#[tokio::test]
+async fn keeps_only_the_last_deployed_compose_file_of_each_service() {
+    use git_compose_application::ports::{DeployedCompose, DeployedComposes};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let store = SqliteStore::open(&path, 50).unwrap();
+    assert_eq!(store.last("web").await.unwrap(), None);
+
+    let first = DeployedCompose {
+        commit: "c1".into(),
+        content: "image: a\n".into(),
+    };
+    let second = DeployedCompose {
+        commit: "c2".into(),
+        content: "image: b\n".into(),
+    };
+    store.save("web", &first).await.unwrap();
+    store.save("other", &first).await.unwrap();
+    store.save("web", &second).await.unwrap();
+    drop(store);
+
+    let reopened = SqliteStore::open(&path, 50).unwrap();
+    assert_eq!(reopened.last("web").await.unwrap(), Some(second));
+    assert_eq!(reopened.last("other").await.unwrap(), Some(first));
+}

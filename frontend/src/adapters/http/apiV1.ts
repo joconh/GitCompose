@@ -1,6 +1,7 @@
 /** The `/api/v1` adapter. Wire types are generated: `npm run api:types`. */
 import type { Gateways } from '../../application/ports'
 import type { Deploy } from '../../domain/deploy'
+import { parseChange } from '../../domain/diff'
 import { parseSyncState } from '../../domain/sync'
 import type { components } from './schema'
 
@@ -97,6 +98,14 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
           commit: d.commit, trigger: d.trigger as Deploy['trigger'], startedAt: d.started_at,
           finishedAt: d.finished_at, outcome: d.outcome as Deploy['outcome'], output: d.output,
         }))
+      },
+      async getDiff(service) {
+        const dto = await call<Dto['DiffDto']>(http.get(`${serviceUrl(service)}/diff`))
+        return {
+          deployedCommit: dto.deployed_commit ?? null,
+          hasChanges: dto.has_changes,
+          lines: dto.lines.map((l) => ({ change: parseChange(l.change), text: l.text })),
+        }
       },
       async auditSecrets(service) {
         const dtos = await call<Dto['SecretDto'][]>(http.get(`${serviceUrl(service)}/secrets`))

@@ -136,6 +136,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/services/{name}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The compose file in Git against the one last deployed. Placeholders stay
+         *     as written, so no secret value appears.
+         */
+        get: operations["diff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/services/{name}/files": {
         parameters: {
             query?: never;
@@ -302,6 +322,17 @@ export interface components {
             started_at: string;
             /** @description `sync`, `manual` or `retry`. */
             trigger: string;
+        };
+        DiffDto: {
+            /** @description The commit last deployed; absent if the service was never deployed. */
+            deployed_commit?: string | null;
+            has_changes: boolean;
+            lines: components["schemas"]["DiffLineDto"][];
+        };
+        DiffLineDto: {
+            /** @description `same`, `added` or `removed`. */
+            change: string;
+            text: string;
         };
         DiskUsageDto: {
             containers: components["schemas"]["UsageDto"];
@@ -574,6 +605,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeployDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    diff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiffDto"];
                 };
             };
             404: {

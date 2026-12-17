@@ -22,6 +22,7 @@ pub struct DeployDeps {
     pub migrator: Migrator,
     pub git: Arc<dyn GitRepository>,
     pub history: Arc<dyn DeployHistory>,
+    pub deployed: Arc<dyn DeployedComposes>,
     pub retries: Arc<dyn RetryQueue>,
     pub clock: Arc<dyn Clock>,
 }
@@ -113,6 +114,8 @@ impl Deployer {
             }
         };
         let recreate = recreate || owed;
+        // Read before the deploy: that is the file this deploy applies.
+        let compose = self.deps.catalog.read_compose(&service).await.ok();
         let (result, printed) = self.deploy_locked(&service, recreate).await;
         let (outcome, output) = match &result {
             Ok(()) => (Outcome::Succeeded, printed),
@@ -122,6 +125,7 @@ impl Deployer {
         self.remember(name, trigger, started, outcome, output).await;
         match &result {
             Ok(()) => {
+                self.keep_compose(name, compose).await;
                 self.forget_retry(name).await;
                 self.deps
                     .notifier
@@ -137,6 +141,19 @@ impl Deployer {
             }
         }
         result
+    }
+
+    /// What the diff is later made against. Best effort, like the history.
+    async fn keep_compose(&self, name: &str, compose: Option<String>) {
+        let Some(content) = compose else { return };
+        let commit = match self.deps.git.head().await {
+            Ok(commit) => commit.hash,
+            Err(_) => "unknown".into(),
+        };
+        let deployed = DeployedCompose { commit, content };
+        if let Err(error) = self.deps.deployed.save(name, &deployed).await {
+            tracing::warn!(service = name, %error, "could not keep the deployed compose file");
+        }
     }
 
     /// Best effort, like the history.

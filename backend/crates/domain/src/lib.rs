@@ -4,6 +4,7 @@ pub mod backup;
 pub mod changes;
 pub mod container;
 pub mod deploy;
+pub mod diff;
 pub mod files;
 pub mod migration;
 pub mod secrets;

@@ -109,6 +109,15 @@ pub async fn deploys(
     Ok(each(state.deploy_log.recent(&name).await?))
 }
 
+/// The compose file in Git against the one last deployed. Placeholders stay
+/// as written, so no secret value appears.
+#[utoipa::path(get, path = "/api/v1/services/{name}/diff",
+    params(("name" = String, Path)),
+    responses((status = 200, body = DiffDto), (status = 404, body = ErrorBody)))]
+pub async fn diff(State(state): State<ApiState>, Path(name): Path<String>) -> Response<DiffDto> {
+    Ok(Json(state.deploy_log.diff(&name).await?.into()))
+}
+
 #[utoipa::path(get, path = "/api/v1/services/{name}/backups",
     params(("name" = String, Path)), responses((status = 200, body = Vec<BackupDto>)))]
 pub async fn backups(
