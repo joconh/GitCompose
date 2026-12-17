@@ -18,8 +18,8 @@ use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
-    Backups, DeployDeps, DeployLog, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses,
-    Synchronizer,
+    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
+    Migrator, SyncStatuses, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -35,6 +35,7 @@ struct App {
     router: Router,
     synchronizer: Arc<Synchronizer>,
     deployer: Arc<Deployer>,
+    healer: Arc<Healer>,
 }
 
 fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
@@ -84,9 +85,26 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         git.clone(),
         catalog.clone(),
         deployer.clone(),
-        notifier,
+        notifier.clone(),
         clock.clone(),
         store.clone(),
+    ));
+    let statuses = Arc::new(SyncStatuses::new(
+        catalog.clone(),
+        docker.clone(),
+        git,
+        store.clone(),
+        store.clone(),
+        deployer.clone(),
+        clock.clone(),
+    ));
+    let healer = Arc::new(Healer::new(
+        statuses.clone(),
+        catalog.clone(),
+        docker.clone(),
+        store.clone(),
+        deployer.clone(),
+        notifier.clone(),
     ));
     let mut state = ApiState::new(
         synchronizer.clone(),
@@ -97,22 +115,14 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             secrets,
             clock.clone(),
         )),
-        Arc::new(SyncStatuses::new(
-            catalog.clone(),
-            docker.clone(),
-            git,
-            store.clone(),
-            store.clone(),
-            deployer.clone(),
-            clock,
-        )),
+        statuses,
         Arc::new(DeployLog::new(
             catalog.clone(),
             store.clone(),
             store.clone(),
         )),
         Arc::new(Backups::new(catalog, docker.clone(), docker.clone())),
-        docker.clone(),
+        Arc::new(ContainerOperator::new(docker.clone(), store.clone())),
         docker.clone(),
         docker,
         AuthConfig {
@@ -134,13 +144,17 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         router: api.fallback_service(dashboard),
         synchronizer,
         deployer,
+        healer,
     })
 }
 
-async fn poll(synchronizer: Arc<Synchronizer>, interval: Duration) {
+async fn poll(synchronizer: Arc<Synchronizer>, healer: Arc<Healer>, interval: Duration) {
     loop {
         if let Err(error) = synchronizer.run().await {
             tracing::error!(%error, "sync failed");
+        }
+        if let Err(error) = healer.heal().await {
+            tracing::error!(%error, "self-heal failed");
         }
         wait(&synchronizer, interval).await;
     }
@@ -222,7 +236,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (port, interval, has_repo) = (config.port, config.poll_interval, config.repo_url.is_some());
     let app = build(config)?;
     if has_repo {
-        tokio::spawn(poll(app.synchronizer, interval));
+        tokio::spawn(poll(app.synchronizer, app.healer, interval));
     } else {
         tracing::warn!("GIT_REPO_URL is not set; polling is off");
     }

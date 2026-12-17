@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{
-    DeployHistory, DeployedCompose, DeployedComposes, PendingRetry, RetryQueue,
+    DeployHistory, DeployedCompose, DeployedComposes, PendingRetry, RetryQueue, UserStops,
 };
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use rusqlite::types::Type;
@@ -49,6 +49,11 @@ const MIGRATIONS: &[&str] = &[
         service     TEXT PRIMARY KEY,
         commit_hash TEXT NOT NULL,
         content     TEXT NOT NULL
+    );
+",
+    "
+    CREATE TABLE user_stops (
+        container_id TEXT PRIMARY KEY
     );
 ",
 ];
@@ -305,6 +310,45 @@ impl DeployedComposes for SqliteStore {
                 })
             })?;
             rows.next().transpose()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl UserStops for SqliteStore {
+    async fn mark(&self, container_id: &str) -> Result<()> {
+        let id = container_id.to_string();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "INSERT OR IGNORE INTO user_stops (container_id) VALUES (?1)",
+                    params![id],
+                )
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn clear(&self, container_id: &str) -> Result<()> {
+        let id = container_id.to_string();
+        self.with(move |connection| {
+            connection
+                .execute(
+                    "DELETE FROM user_stops WHERE container_id = ?1",
+                    params![id],
+                )
+                .map(drop)
+        })
+        .await
+    }
+
+    async fn stopped(&self) -> Result<std::collections::HashSet<String>> {
+        self.with(|connection| {
+            let mut statement = connection.prepare("SELECT container_id FROM user_stops")?;
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()
         })
         .await
     }

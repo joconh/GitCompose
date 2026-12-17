@@ -1,5 +1,7 @@
 //! How a service asks to be kept in step with Git.
 
+use std::collections::HashMap;
+
 /// The label that sets the policy, on any service of the compose file.
 pub const LABEL_SYNC: &str = "gitcompose.sync";
 
@@ -32,6 +34,28 @@ impl SyncPolicy {
             Self::Manual
         } else {
             Self::Automatic
+        }
+    }
+}
+
+/// The label that turns self-heal on.
+pub const LABEL_SELF_HEAL: &str = "gitcompose.self_heal";
+
+/// What the labels of a compose file ask of the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ServiceOptions {
+    pub sync: SyncPolicy,
+    /// Redeploy by itself when the service drifts from Git. Off unless asked.
+    pub self_heal: bool,
+}
+
+impl ServiceOptions {
+    /// `services` holds the labels of each service of the compose file.
+    pub fn from_labels<'a>(services: &'a [HashMap<String, String>]) -> Self {
+        let values = |key: &'a str| services.iter().filter_map(move |s| s.get(key));
+        Self {
+            sync: SyncPolicy::from_values(values(LABEL_SYNC).map(String::as_str)),
+            self_heal: values(LABEL_SELF_HEAL).any(|v| v.trim().eq_ignore_ascii_case("true")),
         }
     }
 }

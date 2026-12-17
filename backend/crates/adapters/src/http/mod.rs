@@ -13,9 +13,9 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{delete, get, post};
-use git_compose_application::ports::{ContainerControl, ContainerStreams, SystemMaintenance};
+use git_compose_application::ports::{ContainerStreams, SystemMaintenance};
 use git_compose_application::{
-    Backups, DeployLog, Deployer, Inspector, SyncStatuses, Synchronizer,
+    Backups, ContainerOperator, DeployLog, Deployer, Inspector, SyncStatuses, Synchronizer,
 };
 use utoipa::OpenApi;
 
@@ -30,7 +30,7 @@ pub struct ApiState {
     statuses: Arc<SyncStatuses>,
     deploy_log: Arc<DeployLog>,
     backups: Arc<Backups>,
-    control: Arc<dyn ContainerControl>,
+    operator: Arc<ContainerOperator>,
     streams: Arc<dyn ContainerStreams>,
     system: Arc<dyn SystemMaintenance>,
     sessions: Arc<auth::Sessions>,
@@ -46,7 +46,7 @@ impl ApiState {
         statuses: Arc<SyncStatuses>,
         deploy_log: Arc<DeployLog>,
         backups: Arc<Backups>,
-        control: Arc<dyn ContainerControl>,
+        operator: Arc<ContainerOperator>,
         streams: Arc<dyn ContainerStreams>,
         system: Arc<dyn SystemMaintenance>,
         auth: AuthConfig,
@@ -58,7 +58,7 @@ impl ApiState {
             statuses,
             deploy_log,
             backups,
-            control,
+            operator,
             streams,
             system,
             sessions: Arc::new(auth::Sessions::new(auth)),

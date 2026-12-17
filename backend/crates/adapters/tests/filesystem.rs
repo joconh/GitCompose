@@ -116,7 +116,7 @@ async fn reads_the_sync_policy_from_labels_in_either_form() {
         let catalog = FileCatalog::new(dir.path());
         let service = catalog.list().await.unwrap().remove(0);
         assert_eq!(
-            catalog.sync_policy(&service).await.unwrap(),
+            catalog.options(&service).await.unwrap().sync,
             expected,
             "{compose}"
         );
