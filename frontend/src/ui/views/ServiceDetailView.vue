@@ -6,6 +6,7 @@ import { detailTabs, type TabId } from '../../domain/tabs'
 import BackupsTab from '../components/detail/BackupsTab.vue'
 import ContainersTab from '../components/detail/ContainersTab.vue'
 import FilesTab from '../components/detail/FilesTab.vue'
+import HistoryTab from '../components/detail/HistoryTab.vue'
 import LogsTab from '../components/detail/LogsTab.vue'
 import SecretsTab from '../components/detail/SecretsTab.vue'
 import { usePolling } from '../composables/usePolling'
@@ -123,6 +124,7 @@ usePolling(() => {
       <SecretsTab v-else-if="activeTab === 'secrets'" :service="serviceName" />
       <BackupsTab v-else-if="activeTab === 'backups'" :service="serviceName" />
       <FilesTab v-else-if="activeTab === 'files'" :service="serviceName" />
+      <HistoryTab v-else-if="activeTab === 'history'" :service="serviceName" />
       <LogsTab v-else v-model="selectedContainer" :containers="containers" />
     </div>
   </div>

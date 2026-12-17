@@ -99,6 +99,16 @@ pub async fn secrets(
     Ok(each(state.inspector.audit_secrets(&name).await?))
 }
 
+#[utoipa::path(get, path = "/api/v1/services/{name}/deploys",
+    params(("name" = String, Path)),
+    responses((status = 200, body = Vec<DeployDto>), (status = 404, body = ErrorBody)))]
+pub async fn deploys(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<DeployDto>> {
+    Ok(each(state.deploy_log.recent(&name).await?))
+}
+
 #[utoipa::path(get, path = "/api/v1/services/{name}/backups",
     params(("name" = String, Path)), responses((status = 200, body = Vec<BackupDto>)))]
 pub async fn backups(

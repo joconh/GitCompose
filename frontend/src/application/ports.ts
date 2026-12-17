@@ -1,4 +1,5 @@
 import type { Backup } from '../domain/backup'
+import type { Deploy } from '../domain/deploy'
 import type { Container, ContainerAction } from '../domain/container'
 import type { SecretAudit } from '../domain/secret'
 import type { Service } from '../domain/service'
@@ -19,6 +20,8 @@ export interface ServiceInspector {
   listContainers(service: string): Promise<Container[]>
   getFiles(service: string): Promise<Record<string, string>>
   auditSecrets(service: string): Promise<SecretAudit[]>
+  /** Newest first. */
+  listDeploys(service: string): Promise<Deploy[]>
 }
 
 export interface ContainerControl {

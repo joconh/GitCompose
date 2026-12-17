@@ -25,8 +25,8 @@ describe('memoryPercent', () => {
 describe('detailTabs', () => {
   it('offers backups only when a container has migrations enabled', () => {
     expect(detailTabs([{ migrationEnabled: false }]).map((t) => t.id))
-      .toEqual(['containers', 'secrets', 'files', 'logs'])
+      .toEqual(['containers', 'secrets', 'files', 'history', 'logs'])
     expect(detailTabs([{ migrationEnabled: true }]).map((t) => t.id))
-      .toEqual(['containers', 'secrets', 'backups', 'files', 'logs'])
+      .toEqual(['containers', 'secrets', 'backups', 'files', 'history', 'logs'])
   })
 })

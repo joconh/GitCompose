@@ -244,3 +244,26 @@ async fn duplicate_service_names_are_reported() {
     world.synchronizer().run().await.unwrap();
     assert!(world.happened("notify error: Several directories are named `web`: old/web, web."));
 }
+
+#[tokio::test]
+async fn lists_a_services_deploys_newest_first() {
+    let world = World::default();
+    world.add_service("web", "services: {}");
+    world.add_service("other", "services: {}");
+    world.deployer().deploy("web").await.unwrap();
+    world.deployer().deploy("other").await.unwrap();
+    world.with(|s| s.failing.push("up web".into()));
+    let _ = world.deployer().deploy("web").await;
+
+    let deploys = world.deploy_log().recent("web").await.unwrap();
+    assert_eq!(deploys.len(), 2);
+    assert_eq!(
+        deploys[0].outcome,
+        git_compose_domain::deploy::Outcome::Failed
+    );
+    assert!(deploys.iter().all(|d| d.service == "web"));
+    assert!(matches!(
+        world.deploy_log().recent("nope").await,
+        Err(Error::NotFound(_))
+    ));
+}

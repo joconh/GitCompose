@@ -11,7 +11,8 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, DeployDeps, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses, Synchronizer,
+    Backups, DeployDeps, DeployLog, Deployer, Inspector, MigrationDeps, Migrator, SyncStatuses,
+    Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
@@ -515,6 +516,10 @@ impl World {
             deployer,
             self.arc(),
         )
+    }
+
+    pub fn deploy_log(&self) -> DeployLog {
+        DeployLog::new(self.arc(), self.arc())
     }
 
     pub fn backups(&self) -> Backups {
