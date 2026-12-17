@@ -28,6 +28,8 @@ Upgrading from 0.x? Read [Upgrading to 1.0](./docs/guides/upgrading-to-1.0.md).
 
 ## Documentation
 
+The same guides, with screenshots, are on the [website](https://joconh.github.io/GitCompose/).
+
 - [Roadmap](./ROADMAP.md)
 - [Quickstart](./docs/guides/quickstart.md)
 - [Adding a service](./docs/guides/adding-service.md)

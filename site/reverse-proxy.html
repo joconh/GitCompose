@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Reverse proxy · git-compose</title>
+<meta name="description" content="Run the git-compose dashboard behind nginx or Nginx Proxy Manager: WebSockets, the Host header and long timeouts.">
+<meta property="og:title" content="Reverse proxy · git-compose">
+<meta property="og:description" content="Run the git-compose dashboard behind nginx or Nginx Proxy Manager: WebSockets, the Host header and long timeouts.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html" aria-current="page">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#npm">Nginx Proxy Manager</a></li><li><a href="#nginx">nginx</a></li><li><a href="#websockets">Checking WebSockets</a></li></ul></aside><article class="doc">
+<h1>Reverse proxy</h1>
+<p class="lead">Put the dashboard behind HTTPS. The proxy needs three things.</p>
+<ul>
+<li><strong>Pass WebSocket upgrades.</strong> Without them, logs and CPU/memory stay empty while the rest works.</li>
+<li><strong>Forward the original <code>Host</code> header.</strong> Requests whose <code>Origin</code> differs from <code>Host</code> are refused with <code>403</code>.</li>
+<li><strong>Allow long requests.</strong> Deploys and migrations started from the dashboard, and quiet log streams, outlast the usual 60 seconds.</li>
+</ul>
+<p>Behind HTTPS, also set <code>COOKIE_SECURE=true</code>.</p>
+
+<h2 id="npm">Nginx Proxy Manager</h2>
+<p>On the proxy host, turn on <strong>Websockets Support</strong>, and on the <strong>Advanced</strong> tab add:</p>
+<pre><code>proxy_read_timeout 1h;
+proxy_send_timeout 1h;</code></pre>
+
+<h2 id="nginx">nginx</h2>
+<pre><code># in the http block
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    &#x27;&#x27;      close;
+}
+
+# in the server block
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}</code></pre>
+
+<h2 id="websockets">Checking WebSockets</h2>
+<p>This needs no login. Replace the host:</p>
+<pre><code>curl -i --http1.1 https://your.host/api/v1/containers/x/stats \
+  -H &#x27;Origin: https://example.invalid&#x27; \
+  -H &#x27;Connection: Upgrade&#x27; -H &#x27;Upgrade: websocket&#x27;</code></pre>
+<p><code>403</code> means the upgrade reached the agent. <code>401</code> means the proxy removed it.</p>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

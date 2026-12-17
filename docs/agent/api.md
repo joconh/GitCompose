@@ -26,8 +26,11 @@ curl -b jar http://localhost:8000/api/v1/services
 | `POST`, `GET`, `DELETE /session` | Log in, check, log out |
 | `GET /status` | Agent version, last sync and commit |
 | `POST /sync` | Sync now |
-| `GET /services` | Services and their state |
+| `GET /services` | Services and their container state |
+| `GET /sync/services` | Sync state of each service: `synced`, `out_of_sync`, `failed`, `progressing` or `unknown` |
 | `POST /services/{name}/deployments` | Deploy |
+| `GET /services/{name}/deploys` | Deploy history, newest first |
+| `GET /services/{name}/diff` | The compose file in Git against the last deployed one |
 | `GET /services/{name}/containers` | Containers |
 | `GET /services/{name}/files` | Configuration files, as stored in Git |
 | `GET /services/{name}/secrets` | Which placeholders resolve; never the values |

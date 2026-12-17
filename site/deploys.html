@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Deploys · git-compose</title>
+<meta name="description" content="How git-compose syncs and deploys: retries with backoff, sync status, deploy history, diffs and notifications.">
+<meta property="og:title" content="Deploys · git-compose">
+<meta property="og:description" content="How git-compose syncs and deploys: retries with backoff, sync status, deploy history, diffs and notifications.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html" aria-current="page">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status next release</a></li><li><a href="#history">History next release</a></li><li><a href="#diff">Diff next release</a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
+<h1>Deploys</h1>
+<p class="lead">What the agent does when Git changes, what it shows you, and what it does when something fails.</p>
+
+<h2 id="sync">Sync</h2>
+<p>Every <code>POLL_INTERVAL</code> seconds, and on <strong>Force Sync</strong>:</p>
+<ol>
+<li>Clone the repository if the work directory has none. Nothing is deployed.</li>
+<li>Otherwise fetch and fast-forward. A diverged clone is reported, never merged.</li>
+<li>Redeploy each service whose directory holds a changed file.</li>
+</ol>
+<p>Only one sync runs at a time, and one deploy per service.</p>
+
+<h2 id="deploy">A deploy</h2>
+<ol>
+<li>Resolve every secret placeholder; stop if one is missing.</li>
+<li>Repair what an interrupted <a href="migrations.html">database migration</a> left behind, then run a migration if the image changed major version.</li>
+<li><code>docker compose up -d --remove-orphans</code>. With secrets, the file is rewritten to <code>docker-compose-tmp.yml</code> (readable only by its owner, removed afterwards) with each placeholder replaced by <code>${GIT_COMPOSE_SECRET_n}</code>. The values are set as environment variables of that one process.</li>
+</ol>
+<p>On <code>SIGTERM</code> or <code>SIGINT</code> the agent refuses new deploys (<code>503</code>, plus a notification naming the service), waits for the running ones and exits. A second signal exits at once.</p>
+
+<h2 id="config-files">Changed config files</h2>
+<p>When a commit changes a file in a service's directory other than <code>docker-compose.yml</code>, for example a mounted <code>nginx.conf</code>, the agent recreates that service's containers. Compose alone would leave them running with the old file. A commit that only changes <code>docker-compose.yml</code> is deployed as before, and Compose recreates what the new definition needs. If a deploy that had to recreate fails, its retries recreate too.</p>
+
+<h2 id="retries">Failed deploys</h2>
+<p>A deploy that fails is tried again after 1 minute, then 2, 4, 8 and 16: six attempts in all, and a notification says when the next one is. A retry still waiting when the agent stops runs after the next start. A deploy that succeeds ends the sequence; one that fails again, whatever started it, counts as the next attempt. After the last attempt the agent gives up until the service is deployed again.</p>
+
+<h2 id="status">Sync status <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<p>Each service card and detail page shows whether the service matches Git. The agent asks Compose for the hash of the configuration Git would deploy and compares it with the hash Compose stored on each running container.</p>
+<div class="table"><table>
+<thead><tr><th>State</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><span class="badge ok">Synced</span></td><td>Every container of the service is running with the configuration Git asks for.</td></tr>
+<tr><td><span class="badge caution">Out of sync</span></td><td>A container has a different configuration, a service has no container or is stopped, or a mounted file changed since the last good deploy.</td></tr>
+<tr><td><span class="badge bad">Failed</span></td><td>The last deploy failed, or a retry is waiting.</td></tr>
+<tr><td><span class="badge info">Progressing</span></td><td>A deploy is running, or a container is starting or restarting.</td></tr>
+<tr><td><span class="badge next">Unknown</span></td><td>It could not be worked out, for example while the vault is unreachable.</td></tr>
+</tbody></table></div>
+<p>The hash covers the resolved configuration, secrets included, so a changed secret value also shows as out of sync. The states are cached for a few minutes per commit so that refreshing the dashboard does not call the vault each time.</p>
+
+<h2 id="history">History <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<p>Every deploy attempt is kept: the commit, what started it (<em>sync</em>, <em>manual</em> or <em>retry</em>), the start and duration, the result and what <code>docker compose</code> printed, from which the secrets have been removed. The last 50 per service are kept in <code>state.db</code>. Open a service and choose <strong>History</strong>.</p>
+<figure><img class="shot" src="assets/screenshots/history.png" width="1360" height="860" loading="lazy" alt="The History tab with a failed deploy and its output."></figure>
+
+<h2 id="diff">Diff <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h2>
+<p>The <strong>Diff</strong> tab compares the compose file in Git with the one of the last successful deploy, line by line, so you can see what the next deploy would change, or what a failed one never applied.</p>
+<figure><img class="shot" src="assets/screenshots/diff.png" width="1360" height="860" loading="lazy" alt="The Diff tab showing a changed image tag."></figure>
+<ul>
+<li>Both sides are the file as written, with <code>&lt;bw:ITEM:FIELD&gt;</code> placeholders. A secret's value is never read for the diff, so it never appears.</li>
+<li>It compares Git with the last deploy, not with the running containers. A container changed by hand shows in the sync status instead.</li>
+<li>Mounted files are not diffed, only the compose file.</li>
+</ul>
+
+<h2 id="notifications">Notifications</h2>
+<p>With <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code> set, the agent sends a message when a sync finds changes, when a deploy succeeds or fails (with the time of the next retry), when a migration starts, succeeds or fails, and when it finds two directories with the same name. Names and errors containing <code>_</code> or <code>*</code> are escaped; if Telegram still cannot read the message, it is sent again as plain text.</p>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

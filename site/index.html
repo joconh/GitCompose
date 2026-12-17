@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>git-compose: Argo CD for Docker Compose</title>
+<meta name="description" content="A self-hosted GitOps agent for Docker Compose. Deploys from Git, fills in secrets from Bitwarden, retries failures and shows sync status, history and diffs in a dashboard.">
+<meta property="og:title" content="git-compose: Argo CD for Docker Compose">
+<meta property="og:description" content="A self-hosted GitOps agent for Docker Compose. Deploys from Git, fills in secrets from Bitwarden, retries failures and shows sync status, history and diffs in a dashboard.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main>
+<section class="hero">
+<div>
+<h1>Argo CD for<br>Docker Compose</h1>
+<p class="lead">A small self-hosted agent for a single Docker host. Keep your compose files in Git;
+git-compose deploys what changed, fills in secrets from Bitwarden, retries what fails and
+shows you what is running.</p>
+<div class="buttons">
+<a class="button primary" href="install.html">Install it</a>
+<a class="button" href="deploys.html">How deploys work</a>
+<a class="button" href="https://github.com/joconh/GitCompose">View on GitHub</a>
+</div>
+</div>
+<figure>
+<img class="shot" src="assets/screenshots/dashboard.png" width="1360" height="860" alt="The git-compose dashboard listing five services with their status and sync state: synced, out of sync and failed.">
+<figcaption>The dashboard. Each service shows its container state and whether it matches Git. Sample data.</figcaption>
+</figure>
+</section>
+
+<section>
+<h2 id="how" style="margin-top:1rem">How it works</h2>
+<ol class="steps">
+<li><strong>Push to Git</strong>Each directory with a <code>docker-compose.yml</code> is a service.</li>
+<li><strong>The agent syncs</strong>It polls the repository and finds the services whose files changed.</li>
+<li><strong>Secrets are filled in</strong><code>&lt;bw:ITEM:FIELD&gt;</code> placeholders are resolved from your vault, never written to disk.</li>
+<li><strong>It deploys and watches</strong><code>docker compose up -d</code>, a retry on failure, and a record of every attempt.</li>
+</ol>
+</section>
+
+<section>
+<h2 id="features">What you get</h2>
+<div class="grid">
+<div class="card"><h3>GitOps deploys</h3><p>Git is the source of truth. Changed services are redeployed; unchanged ones are left alone. Changed config files that are only mounted trigger a recreate, which plain Compose would miss.</p></div>
+<div class="card"><h3>Secrets from Bitwarden</h3><p>Works with Bitwarden and Vaultwarden. Placeholders in the compose file become environment variables of one <code>docker compose</code> process. A missing secret stops the deploy.</p></div>
+<div class="card"><h3>Sync status <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>Every service is Synced, Out of sync, Failed or Progressing, worked out by comparing Compose's configuration hash with what is running.</p></div>
+<div class="card"><h3>Retries and history <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>A failed deploy is retried after 1, 2, 4, 8 and 16 minutes, also after a restart. Every attempt is kept with its commit, trigger, result and output with secrets removed.</p></div>
+<div class="card"><h3>Diff <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></h3><p>See what the next deploy would change: the compose file in Git against the last one deployed. Secrets stay as placeholders.</p></div>
+<div class="card"><h3>PostgreSQL major upgrades</h3><p>Change the image from 16 to 17 and the agent dumps and restores into a new server, keeping the old data directory as a backup. It recovers if it is interrupted.</p></div>
+<div class="card"><h3>Live dashboard</h3><p>Containers, live logs, CPU and memory, files, a secret audit, start, stop and restart, and Docker disk usage and pruning.</p></div>
+<div class="card"><h3>Notifications</h3><p>Telegram messages when a deploy succeeds or fails, when a retry is scheduled and when a migration starts.</p></div>
+</div>
+</section>
+
+<section>
+<h2 id="see">See what happened</h2>
+<figure>
+<img class="shot" src="assets/screenshots/history.png" width="1360" height="860" loading="lazy" alt="The History tab of a service showing a failed deploy with its output and two earlier successful ones.">
+<figcaption>History: when, how long, what started it, which commit, and what Compose printed. <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></figcaption>
+</figure>
+<figure>
+<img class="shot" src="assets/screenshots/diff.png" width="1360" height="860" loading="lazy" alt="The Diff tab showing one changed image line in a compose file, in red and green.">
+<figcaption>Diff: the image line that Git changed and that has not been deployed. <span class="badge next" title="On the main branch; not in a numbered release yet">next release</span></figcaption>
+</figure>
+</section>
+
+<section>
+<h2 id="start">Start in a few minutes</h2>
+<p>You need Docker, a Git repository of compose files and, for secrets, a Bitwarden or Vaultwarden account.</p>
+<pre><code>docker pull ghcr.io/joconh/gitcompose:latest</code></pre>
+<p>Then follow the <a href="install.html">installation guide</a>: a <code>.env</code> file, one compose file for the agent itself, and <code>docker compose up -d</code>.</p>
+<div class="warn"><p><strong>Read this before you expose it.</strong> The agent controls Docker through the Docker socket, which is full control of the host, and it holds your vault credentials. Keep the dashboard behind HTTPS with a strong <code>ADMIN_TOKEN</code>. See <a href="install.html#security">Security</a>.</p></div>
+</section>
+
+<section>
+<h2 id="scope">What it is not</h2>
+<p>git-compose manages one Docker host. There are no multiple hosts, user accounts or roles, and no secret stores other than Bitwarden and Vaultwarden. It does not yet redeploy automatically when something drifts from Git, or remove services you delete from the repository. The <a href="roadmap.html">roadmap</a> says what is planned.</p>
+</section>
+</main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>
