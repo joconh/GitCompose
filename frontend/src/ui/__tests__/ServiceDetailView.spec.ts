@@ -125,7 +125,7 @@ describe('ServiceDetailView', () => {
   it('shows where a paused service is held and resumes it', async () => {
     const fakes = fakeGateways()
     fakes.gateways.services.listSyncStates.mockResolvedValue({
-      web: { state: 'out_of_sync', policy: 'automatic', pausedAt: 'abcdef1234567890' },
+      web: { state: 'out_of_sync', policy: 'automatic', pausedAt: 'abcdef1234567890', secretsChanged: false },
     })
     const { wrapper, gateways } = await render(ServiceDetailView, { path, fakes })
     await flushPromises()

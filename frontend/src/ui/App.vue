@@ -11,8 +11,15 @@ const statusStore = useStatusStore()
 const auth = useAuthStore()
 onMounted(async () => {
   await auth.check()
-  if (auth.state === 'in') statusStore.fetchSyncStates()
+  if (auth.state === 'in') {
+    statusStore.fetchSyncStates()
+    statusStore.fetchImageUpdates()
+  }
 })
+// The server asks the registries rarely; this only picks up its answer.
+usePolling(() => {
+  if (auth.state === 'in') statusStore.fetchImageUpdates()
+}, 10 * 60 * 1000)
 usePolling(() => {
   if (auth.state !== 'in') return
   statusStore.fetchStatus()

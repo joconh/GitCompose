@@ -11,8 +11,8 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
+    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, ImageUpdates, Inspector,
+    MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
 };
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
@@ -31,6 +31,12 @@ pub struct State {
     pub compose: HashMap<String, String>,
     pub options: HashMap<String, ServiceOptions>,
     pub pauses: HashMap<String, Pause>,
+    /// What `images` gives for a service.
+    pub service_images: HashMap<String, Vec<String>>,
+    pub local_digests: HashMap<String, Vec<String>>,
+    pub remote_digests: HashMap<String, String>,
+    /// The time, when a test moves it.
+    pub clock: Option<DateTime<Utc>>,
     /// The compose file each `up` ran from.
     pub up_from: Vec<String>,
     pub user_stops: std::collections::HashSet<String>,
@@ -208,6 +214,14 @@ impl ServiceCatalog for World {
     async fn image_of(&self, _: &ServiceDefinition, key: &str) -> Result<Option<String>> {
         Ok(self.with(|s| s.images.get(key).cloned()))
     }
+    async fn images(&self, service: &ServiceDefinition) -> Result<Vec<String>> {
+        Ok(self.with(|s| {
+            s.service_images
+                .get(&service.name)
+                .cloned()
+                .unwrap_or_default()
+        }))
+    }
     async fn options_in(&self, compose: &str) -> Result<ServiceOptions> {
         Ok(self.with(|s| s.content_options.get(compose).cloned().unwrap_or_default()))
     }
@@ -247,6 +261,18 @@ impl ContainerQuery for World {
                 .cloned()
                 .collect()
         }))
+    }
+}
+
+#[async_trait]
+impl ImageRegistry for World {
+    async fn local_digests(&self, reference: &str) -> Result<Vec<String>> {
+        Ok(self.with(|s| s.local_digests.get(reference).cloned().unwrap_or_default()))
+    }
+    async fn remote_digest(&self, reference: &str) -> Result<String> {
+        self.record(format!("registry {reference}"))?;
+        self.with(|s| s.remote_digests.get(reference).cloned())
+            .ok_or_else(|| Error::NotFound(reference.into()))
     }
 }
 
@@ -543,7 +569,8 @@ impl RetryQueue for World {
 
 impl Clock for World {
     fn now(&self) -> DateTime<Utc> {
-        "2026-03-10T09:08:07Z".parse().unwrap()
+        self.with(|s| s.clock)
+            .unwrap_or_else(|| "2026-03-10T09:08:07Z".parse().unwrap())
     }
 }
 
@@ -617,9 +644,14 @@ impl World {
             self.arc(),
             self.arc(),
             self.arc(),
+            self.arc(),
             deployer,
             self.arc(),
         )
+    }
+
+    pub fn image_updates(&self) -> ImageUpdates {
+        ImageUpdates::new(self.arc(), self.arc(), self.arc())
     }
 
     pub fn rollbacks(&self) -> Rollbacks {

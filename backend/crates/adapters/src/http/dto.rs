@@ -3,7 +3,8 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::ports::StatsSample;
 use git_compose_application::{
-    Backup, ComposeDiff, ContainerView, SecretAudit, ServiceSync, ServiceView, SyncStatus,
+    Backup, ComposeDiff, ContainerView, SecretAudit, ServiceSync, ServiceUpdate, ServiceView,
+    SyncStatus,
 };
 use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
@@ -80,6 +81,25 @@ pub struct ServiceSyncDto {
     policy: String,
     /// The commit the service is paused at after a rollback, if it is.
     paused_at: Option<String>,
+    /// The configuration differs although nothing in Git changed, most likely
+    /// because a secret changed in the vault.
+    secrets_changed: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ImageUpdateDto {
+    service: String,
+    /// Image references with a newer digest in the registry.
+    images: Vec<String>,
+}
+
+impl From<ServiceUpdate> for ImageUpdateDto {
+    fn from(update: ServiceUpdate) -> Self {
+        Self {
+            service: update.service,
+            images: update.images,
+        }
+    }
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -95,6 +115,7 @@ impl From<ServiceSync> for ServiceSyncDto {
             state: sync.state.as_str().into(),
             policy: sync.policy.as_str().into(),
             paused_at: sync.paused,
+            secrets_changed: sync.secrets_changed,
         }
     }
 }

@@ -162,3 +162,35 @@ async fn without_a_readable_commit_every_service_is_unknown() {
     assert_eq!(all.len(), 2);
     assert!(all.iter().all(|s| s.state == SyncState::Unknown));
 }
+
+fn kept_compose(world: &World, content: &str) {
+    world.deployed_service("web", content);
+}
+
+#[tokio::test]
+async fn a_changed_hash_with_nothing_changed_in_git_is_flagged_as_a_secret() {
+    let world = in_sync();
+    world.with(|s| s.containers = vec![running("app", "old")]);
+    // The file in Git is the one that was deployed.
+    kept_compose(&world, "services: {}");
+    let status = world.statuses().all().await.unwrap().remove(0);
+    assert_eq!(status.state, SyncState::OutOfSync);
+    assert!(status.secrets_changed);
+}
+
+#[tokio::test]
+async fn a_changed_compose_file_explains_the_hash_so_it_is_not_flagged() {
+    let world = in_sync();
+    world.with(|s| s.containers = vec![running("app", "old")]);
+    kept_compose(&world, "services: {app: {image: old}}");
+    let status = world.statuses().all().await.unwrap().remove(0);
+    assert_eq!(status.state, SyncState::OutOfSync);
+    assert!(!status.secrets_changed);
+}
+
+#[tokio::test]
+async fn a_service_that_matches_git_is_not_flagged() {
+    let world = in_sync();
+    kept_compose(&world, "services: {}");
+    assert!(!world.statuses().all().await.unwrap()[0].secrets_changed);
+}

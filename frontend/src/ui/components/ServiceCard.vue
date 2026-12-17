@@ -18,6 +18,8 @@ const statusClass = computed(() =>
   isDeploying.value ? 'border-blue-500/50 animate-pulse' : cardClass(props.service.status))
 const sync = computed(() => store.syncStates[props.service.name]?.state)
 const pausedAt = computed(() => store.syncStates[props.service.name]?.pausedAt ?? null)
+const secretsChanged = computed(() => store.syncStates[props.service.name]?.secretsChanged ?? false)
+const newImages = computed(() => store.imageUpdates[props.service.name] ?? [])
 const isManual = computed(() => store.syncStates[props.service.name]?.policy === 'manual')
 const lastDeployed = computed(() => formatDateTime(props.service.lastUpdated, 'short', 'Unknown'))
 
@@ -62,6 +64,22 @@ const goToDetail = () => router.push(`/service/${props.service.name}`)
         class="ml-2 text-xs px-2 py-0.5 rounded border border-yellow-700 text-yellow-300"
       >
         Paused at {{ shortCommit(pausedAt) }}
+      </span>
+      <span
+        v-if="secretsChanged"
+        data-testid="secrets-changed"
+        title="Nothing changed in Git, but the configuration differs: a secret in the vault, most likely"
+        class="ml-2 text-xs px-2 py-0.5 rounded border border-yellow-700 text-yellow-300"
+      >
+        Secret changed
+      </span>
+      <span
+        v-if="newImages.length"
+        data-testid="image-update"
+        :title="`Newer in the registry: ${newImages.join(', ')}`"
+        class="ml-2 text-xs px-2 py-0.5 rounded border border-blue-700 text-blue-300"
+      >
+        Update available
       </span>
       <span
         v-if="isManual"

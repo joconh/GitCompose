@@ -18,8 +18,8 @@ use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
-    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, Inspector, MigrationDeps,
-    Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
+    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, ImageUpdates, Inspector,
+    MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -99,6 +99,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         store.clone(),
         store.clone(),
         store.clone(),
+        store.clone(),
         deployer.clone(),
         clock.clone(),
     ));
@@ -118,6 +119,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         deployer.clone(),
         notifier.clone(),
     ));
+    let catalog_for_images = catalog.clone();
     let mut state = ApiState::new(
         synchronizer.clone(),
         deployer.clone(),
@@ -144,9 +146,10 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             store.clone(),
             store.clone(),
             deployer.clone(),
-            clock,
+            clock.clone(),
             config.state_dir.join("rollback").to_string_lossy(),
         )),
+        Arc::new(ImageUpdates::new(catalog_for_images, docker.clone(), clock)),
         Arc::new(ContainerOperator::new(docker.clone(), store.clone())),
         docker.clone(),
         docker,

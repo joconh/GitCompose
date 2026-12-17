@@ -59,7 +59,7 @@ Needed before the sync status can be trusted.
 - [x] Prune: `docker compose down` for deleted directories (opt in, never volumes)
 - [x] Rollback to an earlier commit, pausing automatic sync
 - [x] Deploy order and hooks (`gitcompose.after`, `gitcompose.pre_deploy`, `gitcompose.post_deploy`)
-- Flag newer image digests and changed vault secrets
+- [x] Flag newer image digests and changed vault secrets
 
 ## Later
 

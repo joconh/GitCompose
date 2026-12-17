@@ -59,7 +59,7 @@ describe('ServiceCard sync state', () => {
     ['progressing', 'Progressing', 'text-blue-300'],
   ])('shows %s', async (state, label, colour) => {
     const fakes = fakeGateways()
-    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state, policy: 'automatic', pausedAt: null } })
+    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state, policy: 'automatic', pausedAt: null, secretsChanged: false } })
     const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
     const store = (await import('../stores/status')).useStatusStore()
     await store.fetchSyncStates()
@@ -74,7 +74,7 @@ describe('ServiceCard sync state', () => {
     ['automatic', false],
   ])('shows the policy badge only for a manual service (%s)', async (policy, shown) => {
     const fakes = fakeGateways()
-    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state: 'synced', policy, pausedAt: null } })
+    fakes.gateways.services.listSyncStates.mockResolvedValue({ 'test-service': { state: 'synced', policy, pausedAt: null, secretsChanged: false } })
     const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
     const store = (await import('../stores/status')).useStatusStore()
     await store.fetchSyncStates()
@@ -85,12 +85,36 @@ describe('ServiceCard sync state', () => {
   it('says where a paused service is held', async () => {
     const fakes = fakeGateways()
     fakes.gateways.services.listSyncStates.mockResolvedValue({
-      'test-service': { state: 'out_of_sync', policy: 'automatic', pausedAt: 'abcdef1234567890' },
+      'test-service': { state: 'out_of_sync', policy: 'automatic', pausedAt: 'abcdef1234567890', secretsChanged: false },
     })
     const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
     const store = (await import('../stores/status')).useStatusStore()
     await store.fetchSyncStates()
     await flushPromises()
     expect(wrapper.find('[data-testid="paused"]').text()).toBe('Paused at abcdef1')
+  })
+
+  it('flags a changed secret and a newer image', async () => {
+    const fakes = fakeGateways()
+    fakes.gateways.services.listSyncStates.mockResolvedValue({
+      'test-service': { state: 'out_of_sync', policy: 'automatic', pausedAt: null, secretsChanged: true },
+    })
+    fakes.gateways.services.listImageUpdates.mockResolvedValue({ 'test-service': ['nginx:1'] })
+    const { wrapper } = await render(ServiceCard, { props: { service }, fakes })
+    const store = (await import('../stores/status')).useStatusStore()
+    await store.fetchSyncStates()
+    await store.fetchImageUpdates()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="secrets-changed"]').text()).toBe('Secret changed')
+    const update = wrapper.find('[data-testid="image-update"]')
+    expect(update.text()).toBe('Update available')
+    expect(update.attributes('title')).toContain('nginx:1')
+  })
+
+  it('shows neither flag when there is nothing to flag', async () => {
+    const { wrapper } = await render(ServiceCard, { props: { service } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="secrets-changed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="image-update"]').exists()).toBe(false)
   })
 })

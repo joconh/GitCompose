@@ -39,6 +39,7 @@ export function fakeGateways() {
       }),
       listServices: vi.fn().mockResolvedValue([{ name: 'web', status: 'unhealthy', lastUpdated: null }]),
       listSyncStates: vi.fn().mockResolvedValue({}),
+      listImageUpdates: vi.fn().mockResolvedValue({}),
       sync: vi.fn().mockResolvedValue(undefined),
       deploy: vi.fn().mockResolvedValue(undefined),
       rollback: vi.fn().mockResolvedValue(undefined),

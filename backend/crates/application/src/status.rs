@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use git_compose_domain::deploy::{Outcome, needs_recreate};
+use git_compose_domain::flags::{config_changed, secrets_changed};
 use git_compose_domain::policy::SyncPolicy;
 use git_compose_domain::service::{Observed, SyncEvidence, SyncState, sync_state};
 
@@ -26,6 +27,9 @@ pub struct ServiceSync {
     pub policy: SyncPolicy,
     /// The commit it is paused at after a rollback.
     pub paused: Option<String>,
+    /// The configuration differs although nothing in Git changed: most likely
+    /// a secret in the vault.
+    pub secrets_changed: bool,
 }
 
 struct Remembered {
@@ -42,6 +46,7 @@ pub struct SyncStatuses {
     history: Arc<dyn DeployHistory>,
     retries: Arc<dyn RetryQueue>,
     pauses: Arc<dyn Pauses>,
+    deployed: Arc<dyn DeployedComposes>,
     deployer: Arc<Deployer>,
     clock: Arc<dyn Clock>,
     /// `docker compose config` and the vault are slow, so the answer is kept.
@@ -57,6 +62,7 @@ impl SyncStatuses {
         history: Arc<dyn DeployHistory>,
         retries: Arc<dyn RetryQueue>,
         pauses: Arc<dyn Pauses>,
+        deployed: Arc<dyn DeployedComposes>,
         deployer: Arc<Deployer>,
         clock: Arc<dyn Clock>,
     ) -> Self {
@@ -67,6 +73,7 @@ impl SyncStatuses {
             history,
             retries,
             pauses,
+            deployed,
             deployer,
             clock,
             hashes: Mutex::default(),
@@ -90,13 +97,13 @@ impl SyncStatuses {
         };
         let mut statuses = Vec::new();
         for service in services {
-            let state = match &head {
-                None => SyncState::Unknown,
+            let (state, secrets_changed) = match &head {
+                None => (SyncState::Unknown, false),
                 Some(head) => match self.state_of(&service, head).await {
-                    Ok(state) => state,
+                    Ok(judged) => judged,
                     Err(error) => {
                         tracing::warn!(service = %service.name, %error, "cannot work out the sync state");
-                        SyncState::Unknown
+                        (SyncState::Unknown, false)
                     }
                 },
             };
@@ -118,12 +125,14 @@ impl SyncStatuses {
                 state,
                 policy,
                 paused,
+                secrets_changed,
             });
         }
         Ok(statuses)
     }
 
-    async fn state_of(&self, service: &ServiceDefinition, head: &str) -> Result<SyncState> {
+    /// The state, and whether a changed secret is the likely cause of drift.
+    async fn state_of(&self, service: &ServiceDefinition, head: &str) -> Result<(SyncState, bool)> {
         let name = service.name.as_str();
         let recent = self.history.recent(name, LOOKBACK).await?;
         let failing = self.retries.get(name).await?.is_some()
@@ -131,13 +140,14 @@ impl SyncStatuses {
         let deploying = self.deployer.is_deploying(name);
         // Not worth the Compose call: these outrank anything it could add.
         if failing || deploying {
-            return Ok(sync_state(&SyncEvidence {
+            let state = sync_state(&SyncEvidence {
                 failing,
                 deploying,
                 wanted: &BTreeMap::new(),
                 containers: &[],
                 files_changed: false,
-            }));
+            });
+            return Ok((state, false));
         }
 
         let wanted = self.wanted(service, head).await?;
@@ -162,13 +172,23 @@ impl SyncStatuses {
             }
             _ => false,
         };
-        Ok(sync_state(&SyncEvidence {
+        let state = sync_state(&SyncEvidence {
             failing,
             deploying,
             wanted: &wanted,
             containers: &observed,
             files_changed,
-        }))
+        });
+        let changed = config_changed(&wanted, &observed);
+        let unchanged = changed && self.compose_unchanged(service).await;
+        Ok((state, secrets_changed(changed, unchanged, files_changed)))
+    }
+
+    /// The compose file in Git is the one that was last deployed.
+    async fn compose_unchanged(&self, service: &ServiceDefinition) -> bool {
+        let deployed = self.deployed.last(&service.name).await.ok().flatten();
+        let current = self.catalog.read_compose(service).await.ok();
+        matches!((deployed, current), (Some(deployed), Some(current)) if deployed.content == current)
     }
 
     async fn wanted(

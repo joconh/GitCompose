@@ -22,6 +22,8 @@ export interface ServiceSync {
   policy: SyncPolicy
   /** The commit it is held at after a rollback, if it is. */
   pausedAt: string | null
+  /** The configuration differs though nothing in Git changed: likely a vault secret. */
+  secretsChanged: boolean
 }
 
 /** A state this version does not know is shown as unknown, not hidden. */

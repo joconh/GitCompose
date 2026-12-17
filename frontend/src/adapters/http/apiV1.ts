@@ -72,7 +72,11 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
       },
       async listSyncStates() {
         const dtos = await call<Dto['ServiceSyncDto'][]>(http.get(`${ROOT}/sync/services`))
-        return Object.fromEntries(dtos.map((s) => [s.name, { state: parseSyncState(s.state), policy: parseSyncPolicy(s.policy), pausedAt: s.paused_at ?? null }]))
+        return Object.fromEntries(dtos.map((s) => [s.name, { state: parseSyncState(s.state), policy: parseSyncPolicy(s.policy), pausedAt: s.paused_at ?? null, secretsChanged: s.secrets_changed ?? false }]))
+      },
+      async listImageUpdates() {
+        const dtos = await call<Dto['ImageUpdateDto'][]>(http.get(`${ROOT}/images/updates`))
+        return Object.fromEntries(dtos.map((u) => [u.service, u.images]))
       },
       async sync() {
         await call(http.post(`${ROOT}/sync`))

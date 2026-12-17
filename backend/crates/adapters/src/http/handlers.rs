@@ -64,6 +64,12 @@ pub async fn service_sync(State(state): State<ApiState>) -> Response<Vec<Service
     Ok(each(state.statuses.all().await?))
 }
 
+#[utoipa::path(get, path = "/api/v1/images/updates",
+    responses((status = 200, body = Vec<ImageUpdateDto>)))]
+pub async fn image_updates(State(state): State<ApiState>) -> Response<Vec<ImageUpdateDto>> {
+    Ok(each(state.images.all().await?))
+}
+
 #[utoipa::path(post, path = "/api/v1/services/{name}/deployments",
     params(("name" = String, Path)),
     responses((status = 204), (status = 404, body = ErrorBody), (status = 502, body = ErrorBody)))]
