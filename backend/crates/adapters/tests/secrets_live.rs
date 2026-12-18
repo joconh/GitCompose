@@ -112,5 +112,14 @@ async fn awkward_secrets_reach_the_container_exactly_as_stored() {
     assert_eq!(config["Labels"]["gc.map"], secret("dollars").unwrap());
     // The file on disk never held any of it.
     assert!(!fs::read_to_string(&file).unwrap().contains("p$$w0rd"));
-    assert!(!root.join("docker-compose-tmp.yml").exists());
+    assert!(
+        std::fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .all(|e| !e
+                .file_name()
+                .to_string_lossy()
+                .starts_with("docker-compose-tmp")),
+        "the secrets file was left behind"
+    );
 }

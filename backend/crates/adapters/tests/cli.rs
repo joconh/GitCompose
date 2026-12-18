@@ -58,6 +58,7 @@ fn bitwarden(dir: &Path, insecure: bool) -> BitwardenCli {
         session: None,
         insecure_tls: insecure,
         ca_file: None,
+        ..BitwardenConfig::default()
     })
 }
 
@@ -149,6 +150,17 @@ async fn runs_compose_up_in_the_service_directory() {
     );
 }
 
+/// The secrets file has a unique name per call; none may be left behind.
+fn assert_no_injected_file(directory: &Path) {
+    let left: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("docker-compose-tmp"))
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+}
+
 fn injection() -> Injection {
     Injection {
         content: "pw: ${GIT_COMPOSE_SECRET_0}".into(),
@@ -179,7 +191,7 @@ async fn secrets_travel_in_the_environment_and_never_touch_the_disk() {
             fs::read_to_string(dir.path().join("mode")).unwrap().trim(),
             "-rw-------"
         );
-        assert!(!dir.path().join("web/docker-compose-tmp.yml").exists());
+        assert_no_injected_file(&dir.path().join("web"));
     }
 }
 
@@ -261,7 +273,7 @@ async fn reads_the_hash_of_every_service() {
         fs::read_to_string(dir.path().join("secret_seen")).unwrap(),
         "p$$w\"rd\n#x"
     );
-    assert!(!dir.path().join("web/docker-compose-tmp.yml").exists());
+    assert_no_injected_file(&dir.path().join("web"));
 }
 
 #[tokio::test]
@@ -274,4 +286,43 @@ async fn a_failing_config_is_an_error_that_does_not_echo_the_output() {
         .await
         .unwrap_err();
     assert!(!error.to_string().contains("secret-value"), "{error}");
+}
+
+#[tokio::test]
+async fn a_compose_command_that_hangs_is_killed_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let compose = ComposeCli::new(script(dir.path(), "sleep 30"))
+        .with_timeout(std::time::Duration::from_millis(200));
+    let web = service(dir.path());
+    let started = std::time::Instant::now();
+
+    let up = compose.up(&web, Some(injection()), false).await.unwrap();
+    assert!(up.failure.unwrap().contains("took longer"));
+    assert_no_injected_file(&dir.path().join("web"));
+    let down = compose.down("web").await.unwrap();
+    assert!(down.failure.unwrap().contains("took longer"));
+    let hook = compose
+        .run_hook(&web, None, "app", &["true".to_string()])
+        .await
+        .unwrap();
+    assert!(hook.failure.unwrap().contains("took longer"));
+    let config = compose.config_hashes(&web, None).await.err().unwrap();
+    assert!(config.to_string().contains("took longer"), "{config}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn a_vault_call_that_hangs_is_killed_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let bw = BitwardenCli::new(BitwardenConfig {
+        program: script(dir.path(), "sleep 30"),
+        server: Some("https://vault.example".into()),
+        password: Some("hunter2".into()),
+        timeout: std::time::Duration::from_millis(200),
+        ..BitwardenConfig::default()
+    });
+    let started = std::time::Instant::now();
+    let error = bw.item("db").await.err().unwrap();
+    assert!(error.to_string().contains("took longer"), "{error}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }

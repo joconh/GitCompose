@@ -15,18 +15,62 @@ use tokio::process::Command;
 use crate::catalog::INJECTED_PREFIX;
 use crate::external;
 
-/// A hook that hangs would hold the service's deploy lock for ever.
-const HOOK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+use std::time::Duration;
+
+/// A command that hangs would hold the service's deploy lock, and with it the
+/// poll loop and the shutdown, for ever. `up` may pull large images.
+const UP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const HOOK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const DOWN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const CONFIG_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
 pub struct ComposeCli {
     docker: PathBuf,
+    /// Replaces every limit above; for tests.
+    limit: Option<Duration>,
 }
 
 impl ComposeCli {
     pub fn new(docker: impl Into<PathBuf>) -> Self {
         Self {
             docker: docker.into(),
+            limit: None,
         }
+    }
+
+    pub fn with_timeout(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Runs `command`; `None` if it took longer than the limit, in which case
+    /// it has been killed.
+    async fn within(
+        &self,
+        mut command: Command,
+        default: Duration,
+    ) -> std::io::Result<Option<std::process::Output>> {
+        let limit = self.limit.unwrap_or(default);
+        match tokio::time::timeout(limit, command.output()).await {
+            Ok(output) => output.map(Some),
+            // The command is killed when the future is dropped.
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+fn took_too_long(limit: Duration) -> String {
+    if limit.as_secs() >= 60 {
+        format!("took longer than {} minutes", limit.as_secs() / 60)
+    } else {
+        format!("took longer than {} seconds", limit.as_secs().max(1))
+    }
+}
+
+fn timed_out(what: &str, limit: Duration) -> ComposeRun {
+    ComposeRun {
+        output: String::new(),
+        failure: Some(format!("{what} {}", took_too_long(limit))),
     }
 }
 
@@ -167,11 +211,14 @@ impl ComposeRunner for ComposeCli {
         if force_recreate {
             args.push("--force-recreate");
         }
-        let output = self
-            .command(&prepared, injection.as_ref(), &args)
-            .output()
-            .await
-            .map_err(external)?;
+        let command = self.command(&prepared, injection.as_ref(), &args);
+        let Some(output) = self.within(command, UP_TIMEOUT).await.map_err(external)? else {
+            tracing::error!(service = %service.name, "docker compose up timed out");
+            return Ok(timed_out(
+                "docker compose up",
+                self.limit.unwrap_or(UP_TIMEOUT),
+            ));
+        };
         // Compose reports progress on stderr, so both streams matter.
         let printed = format!(
             "{}{}",
@@ -201,23 +248,9 @@ impl ComposeRunner for ComposeCli {
         let prepared = Prepared::new(service, injection.as_ref())?;
         let mut args = vec!["run", "--rm", "--no-deps", "-T", target];
         args.extend(command.iter().map(String::as_str));
-        let output = tokio::time::timeout(
-            HOOK_TIMEOUT,
-            self.command(&prepared, injection.as_ref(), &args).output(),
-        )
-        .await;
-        let output = match output {
-            Ok(output) => output.map_err(external)?,
-            // The command is killed when the future is dropped.
-            Err(_) => {
-                return Ok(ComposeRun {
-                    output: String::new(),
-                    failure: Some(format!(
-                        "the hook took longer than {} minutes",
-                        HOOK_TIMEOUT.as_secs() / 60
-                    )),
-                });
-            }
+        let command = self.command(&prepared, injection.as_ref(), &args);
+        let Some(output) = self.within(command, HOOK_TIMEOUT).await.map_err(external)? else {
+            return Ok(timed_out("the hook", self.limit.unwrap_or(HOOK_TIMEOUT)));
         };
         let printed = format!(
             "{}{}",
@@ -236,13 +269,16 @@ impl ComposeRunner for ComposeCli {
         // No `-v`: volumes are never removed.
         let mut command = Command::new(&self.docker);
         restrict_environment(&mut command);
-        let output = command
+        command
             .args(["compose", "-p", project, "down", "--remove-orphans"])
             .stdin(Stdio::null())
-            .kill_on_drop(true)
-            .output()
-            .await
-            .map_err(external)?;
+            .kill_on_drop(true);
+        let Some(output) = self.within(command, DOWN_TIMEOUT).await.map_err(external)? else {
+            return Ok(timed_out(
+                "docker compose down",
+                self.limit.unwrap_or(DOWN_TIMEOUT),
+            ));
+        };
         let printed = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
@@ -262,11 +298,17 @@ impl ComposeRunner for ComposeCli {
         injection: Option<Injection>,
     ) -> Result<BTreeMap<String, String>> {
         let prepared = Prepared::new(service, injection.as_ref())?;
-        let output = self
-            .command(&prepared, injection.as_ref(), &["config", "--hash", "*"])
-            .output()
+        let command = self.command(&prepared, injection.as_ref(), &["config", "--hash", "*"]);
+        let Some(output) = self
+            .within(command, CONFIG_TIMEOUT)
             .await
-            .map_err(external)?;
+            .map_err(external)?
+        else {
+            return Err(Error::External(format!(
+                "docker compose config {}",
+                took_too_long(self.limit.unwrap_or(CONFIG_TIMEOUT))
+            )));
+        };
         if !output.status.success() {
             // stderr can echo the configuration, so it stays out of the error.
             tracing::error!(service = %service.name, "docker compose config failed");

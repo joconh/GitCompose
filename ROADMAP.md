@@ -72,7 +72,7 @@ Needed before the sync status can be trusted.
 - [x] Sessions expire on the server after 30 days, at most 50 are kept, failed
   logins are handled one at a time, and `ADMIN_TOKEN` needs 16 characters
 - [ ] Run as a non-root user, multi-arch image, pinned actions, SBOM and signing
-- [ ] Timeouts on Compose, `bw` and Git
+- [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 
 ## Later
 
