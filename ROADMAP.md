@@ -71,7 +71,8 @@ Needed before the sync status can be trusted.
   collisions, merge keys, the environment Compose sees, paused services
 - [x] Sessions expire on the server after 30 days, at most 50 are kept, failed
   logins are handled one at a time, and `ADMIN_TOKEN` needs 16 characters
-- [ ] Run as a non-root user, multi-arch image, pinned actions, SBOM and signing
+- [x] Multi-arch image (amd64 and arm64) from the next release
+- [ ] Run as a non-root user, pinned actions, SBOM and signing
 - [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 
 ## Later
