@@ -6,6 +6,7 @@ use git_compose_application::{
     Backup, ComposeDiff, ContainerView, SecretAudit, ServiceSync, ServiceUpdate, ServiceView,
     SyncStatus,
 };
+use git_compose_domain::actions::{Action, ActionRun};
 use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 use serde::{Deserialize, Serialize};
@@ -177,6 +178,50 @@ impl From<SecretAudit> for SecretDto {
                 SecretStatus::Missing
             },
             error: audit.error,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ActionDto {
+    name: String,
+    icon: Option<String>,
+    /// blue, green, red, yellow, orange, indigo, purple, pink or gray.
+    color: String,
+    confirm: bool,
+    description: Option<String>,
+}
+
+impl From<Action> for ActionDto {
+    fn from(a: Action) -> Self {
+        Self {
+            name: a.name,
+            icon: a.icon,
+            color: a.color.as_str().into(),
+            confirm: a.confirm,
+            description: a.description,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ActionRunDto {
+    action: String,
+    started_at: String,
+    finished_at: String,
+    /// `succeeded` or `failed`.
+    outcome: String,
+    output: String,
+}
+
+impl From<ActionRun> for ActionRunDto {
+    fn from(r: ActionRun) -> Self {
+        Self {
+            action: r.action,
+            started_at: timestamp(r.started_at),
+            finished_at: timestamp(r.finished_at),
+            outcome: r.outcome.as_str().into(),
+            output: r.output,
         }
     }
 }

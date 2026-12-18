@@ -32,8 +32,10 @@
 <ul><li class="done">Sync status per service: Synced, Out of sync, Failed, Progressing</li><li class="done">Drift detection from the Compose configuration hash</li><li class="done">Diff of the compose file against the last deploy, secrets unresolved</li><li class="done">History tab with every deploy</li><li class="done">Signed push webhook for GitHub and Gitea</li></ul>
 <h2 id="r14">1.4: control <span class="badge ok">released in 1.3.0</span></h2>
 <ul><li class="done">Sync policy per service: automatic or manual</li><li class="done">Self-heal: redeploy when drift is found (opt in)</li><li class="done">Prune: <code>docker compose down</code> for deleted directories (opt in, never volumes)</li><li class="done">Rollback to an earlier deploy, pausing the service</li><li class="done">Deploy order and hooks</li><li class="done">Flags for newer image digests and changed vault secrets</li></ul>
+<h2 id="actions">Custom actions</h2>
+<ul><li class="done">An <code>actions.yml</code> per service: buttons that run a command, with confirmation, run history and output</li></ul>
 <h2 id="later">Later</h2>
-<ul><li class="todo">Scheduled PostgreSQL backups with retention and restore</li><li class="todo">Custom actions</li><li class="todo">Security: SSH host keys verified by default, server-side session expiry, login rate limit</li></ul>
+<ul><li class="todo">Scheduled PostgreSQL backups with retention and restore</li><li class="todo">Security: SSH host keys verified by default, server-side session expiry, login rate limit</li></ul>
 </div>
 <h2 id="not-planned">Not planned</h2>
 <p>Multiple hosts, user accounts and roles, other secret stores. Ideas and pull requests for these are welcome in the <a href="https://github.com/joconh/GitCompose/issues">issues</a>, but they are not on the plan.</p>

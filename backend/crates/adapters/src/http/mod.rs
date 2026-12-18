@@ -15,8 +15,8 @@ use axum::middleware;
 use axum::routing::{delete, get, post};
 use git_compose_application::ports::{ContainerStreams, SystemMaintenance};
 use git_compose_application::{
-    Backups, ContainerOperator, DeployLog, Deployer, ImageUpdates, Inspector, Rollbacks,
-    SyncStatuses, Synchronizer,
+    ActionRunner, Backups, ContainerOperator, DeployLog, Deployer, ImageUpdates, Inspector,
+    Rollbacks, SyncStatuses, Synchronizer,
 };
 use utoipa::OpenApi;
 
@@ -34,6 +34,7 @@ pub struct ApiState {
     rollbacks: Arc<Rollbacks>,
     images: Arc<ImageUpdates>,
     operator: Arc<ContainerOperator>,
+    actions: Arc<ActionRunner>,
     streams: Arc<dyn ContainerStreams>,
     system: Arc<dyn SystemMaintenance>,
     sessions: Arc<auth::Sessions>,
@@ -52,6 +53,7 @@ impl ApiState {
         rollbacks: Arc<Rollbacks>,
         images: Arc<ImageUpdates>,
         operator: Arc<ContainerOperator>,
+        actions: Arc<ActionRunner>,
         streams: Arc<dyn ContainerStreams>,
         system: Arc<dyn SystemMaintenance>,
         auth: AuthConfig,
@@ -66,6 +68,7 @@ impl ApiState {
             rollbacks,
             images,
             operator,
+            actions,
             streams,
             system,
             sessions: Arc::new(auth::Sessions::new(auth)),
@@ -100,6 +103,12 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/services/{name}/backups/{backup}",
             delete(handlers::delete_backup),
+        )
+        .route("/services/{name}/actions", get(handlers::actions))
+        .route("/services/{name}/actions/runs", get(handlers::action_runs))
+        .route(
+            "/services/{name}/actions/{action}",
+            post(handlers::run_action),
         )
         .route("/containers/{id}/logs", get(streams::logs))
         .route("/containers/{id}/stats", get(streams::stats))
@@ -156,6 +165,9 @@ pub fn router(state: ApiState) -> Router {
         handlers::diff,
         handlers::backups,
         handlers::delete_backup,
+        handlers::actions,
+        handlers::action_runs,
+        handlers::run_action,
         handlers::container_action,
         handlers::disk_usage,
         handlers::prune,

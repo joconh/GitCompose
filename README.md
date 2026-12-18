@@ -33,6 +33,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Roadmap](./ROADMAP.md)
 - [Quickstart](./docs/guides/quickstart.md)
 - [Adding a service](./docs/guides/adding-service.md)
+- [Custom actions](./docs/guides/custom-actions.md)
 - [Database migrations](./docs/guides/database-migrations.md)
 - [Reverse proxy](./docs/guides/reverse-proxy.md)
 - [Checking the vault connection](./docs/guides/checking-the-vault.md)

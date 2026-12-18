@@ -112,6 +112,20 @@ describe('API v1 adapter', () => {
       [['/api/v1/services/web/backups/data_bkp_1'], ['/api/v1/session']])
   })
 
+  it('maps the actions of a service and runs one by its name', async () => {
+    const list = await api(client([
+      { name: 'Vacuum (full)', icon: null, color: 'orange', confirm: true, description: null },
+    ])).actions.list('db')
+    expect(list).toEqual([
+      { name: 'Vacuum (full)', icon: null, color: 'orange', confirm: true, description: null },
+    ])
+
+    const http = client({ action: 'A b', started_at: 's', finished_at: 'f', outcome: 'failed', output: 'o' })
+    await expect(api(http).actions.run('db', 'A b')).resolves.toEqual(
+      { action: 'A b', startedAt: 's', finishedAt: 'f', outcome: 'failed', output: 'o' })
+    expect(http.post.mock.calls).toEqual([['/api/v1/services/db/actions/A%20b']])
+  })
+
   it('maps disk usage and prune, passing the volume choice', async () => {
     const usage = { images: { count: 1, bytes: 2 }, containers: { count: 0, bytes: 0 }, volumes: { count: 0, bytes: 0 } }
     await expect(api(client(usage)).system.getDiskUsage()).resolves.toEqual(usage)

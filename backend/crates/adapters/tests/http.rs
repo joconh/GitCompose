@@ -32,6 +32,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
         Arc::new(world.rollbacks()),
         Arc::new(world.image_updates()),
         Arc::new(world.operator()),
+        Arc::new(world.actions()),
         world.arc(),
         world.arc(),
         AuthConfig {
@@ -107,6 +108,9 @@ async fn everything_but_login_needs_a_session() {
         (Method::POST, "/api/v1/system/prune"),
         (Method::POST, "/api/v1/services/web/deployments"),
         (Method::DELETE, "/api/v1/services/web/backups/x"),
+        (Method::GET, "/api/v1/services/web/actions"),
+        (Method::GET, "/api/v1/services/web/actions/runs"),
+        (Method::POST, "/api/v1/services/web/actions/x"),
         (Method::GET, "/api/v1/containers/abc/logs"),
     ] {
         for cookie in [None, Some("gc_session=forged")] {
@@ -275,6 +279,59 @@ async fn maps_errors_to_status_codes() {
 }
 
 #[tokio::test]
+async fn lists_and_runs_the_actions_of_a_service() {
+    use git_compose_domain::actions::Action;
+    let world = World::default();
+    world.add_service("db", "services: {}");
+    world.with(|s| {
+        s.actions.insert(
+            "db".into(),
+            vec![
+                Action::new(
+                    Some("Optimize (Vacuum)"),
+                    Some("zap"),
+                    Some("green"),
+                    Some("psql -c vacuum"),
+                    true,
+                    None,
+                )
+                .unwrap(),
+            ],
+        );
+        s.command_output = "VACUUM".into();
+    });
+    let app = app(&world);
+    let cookie = login(&app).await;
+
+    let (status, actions) = get(&app, &cookie, "/api/v1/services/db/actions").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(actions[0]["name"], "Optimize (Vacuum)");
+    assert_eq!(actions[0]["color"], "green");
+    assert_eq!(actions[0]["confirm"], true);
+    // The command is not sent to the browser.
+    assert!(actions[0].get("command").is_none());
+
+    let (status, run) = post(
+        &app,
+        &cookie,
+        "/api/v1/services/db/actions/Optimize%20(Vacuum)",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(run["outcome"], "succeeded");
+    assert_eq!(run["output"], "VACUUM");
+    assert!(world.happened("command db psql -c vacuum"));
+
+    let (_, runs) = get(&app, &cookie, "/api/v1/services/db/actions/runs").await;
+    assert_eq!(runs.as_array().unwrap().len(), 1);
+
+    let (status, _) = post(&app, &cookie, "/api/v1/services/db/actions/nope").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&app, &cookie, "/api/v1/services/nope/actions").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn controls_containers_and_prunes_volumes_only_on_request() {
     let world = World::default();
     let app = app(&world);
@@ -435,6 +492,9 @@ fn describes_itself() {
         "/api/v1/status",
         "/api/v1/services/{name}/deployments",
         "/api/v1/system/prune",
+        "/api/v1/services/{name}/actions",
+        "/api/v1/services/{name}/actions/runs",
+        "/api/v1/services/{name}/actions/{action}",
     ] {
         assert!(paths.contains_key(path), "{path}");
     }
@@ -462,6 +522,7 @@ mod webhook {
                 Arc::new(world.rollbacks()),
                 Arc::new(world.image_updates()),
                 Arc::new(world.operator()),
+                Arc::new(world.actions()),
                 world.arc(),
                 world.arc(),
                 AuthConfig {

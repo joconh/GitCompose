@@ -3,6 +3,7 @@
 pub mod error;
 pub mod ports;
 
+mod actions;
 mod backups;
 mod deploy;
 mod heal;
@@ -16,6 +17,7 @@ mod rollback;
 mod status;
 mod sync;
 
+pub use actions::ActionRunner;
 pub use backups::{Backup, Backups};
 pub use deploy::{DeployDeps, Deployer};
 pub use heal::Healer;

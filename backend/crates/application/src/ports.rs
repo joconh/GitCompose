@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures::stream::BoxStream;
+use git_compose_domain::actions::{Action, ActionRun};
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::policy::ServiceOptions;
@@ -80,6 +81,24 @@ pub trait ServiceCatalog: Send + Sync {
     async fn options_in(&self, compose: &str) -> Result<ServiceOptions>;
     /// Viewable files of the service directory, by relative path.
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>>;
+    /// The actions of the service's `actions.yml`. None if it has no such file.
+    async fn read_actions(&self, service: &ServiceDefinition) -> Result<Vec<Action>>;
+}
+
+/// Runs a shell command for an action.
+#[async_trait]
+pub trait CommandRunner: Send + Sync {
+    /// Runs `command` with a shell, in `directory` (relative to the root of
+    /// the work tree). A command that fails, or takes too long, is reported
+    /// in `failure`; `Err` is for a command that could not be started at all.
+    async fn run(&self, directory: &str, command: &str) -> Result<ComposeRun>;
+}
+
+#[async_trait]
+pub trait ActionLog: Send + Sync {
+    async fn record(&self, run: &ActionRun) -> Result<()>;
+    /// The latest runs of one service, newest first.
+    async fn recent(&self, service: &str, limit: usize) -> Result<Vec<ActionRun>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

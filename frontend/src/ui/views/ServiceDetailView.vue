@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { ServiceAction } from '../../domain/action'
 import type { Container } from '../../domain/container'
 import { detailTabs, type TabId } from '../../domain/tabs'
+import ActionsTab from '../components/detail/ActionsTab.vue'
 import BackupsTab from '../components/detail/BackupsTab.vue'
 import ContainersTab from '../components/detail/ContainersTab.vue'
 import DiffTab from '../components/detail/DiffTab.vue'
@@ -20,11 +22,12 @@ import { useStatusStore } from '../stores/status'
 const route = useRoute()
 const router = useRouter()
 const store = useStatusStore()
-const { inspector } = useGateways()
+const { inspector, actions: actionGateway } = useGateways()
 
 const serviceName = route.params.name as string
 const activeTab = ref<TabId>('containers')
 const containers = ref<Container[]>([])
+const actions = ref<ServiceAction[]>([])
 const selectedContainer = ref('')
 const isDeploying = ref(false)
 
@@ -34,13 +37,22 @@ const pausedAt = computed(() => store.syncStates[serviceName]?.pausedAt ?? null)
 const secretsChanged = computed(() => store.syncStates[serviceName]?.secretsChanged ?? false)
 const newImages = computed(() => store.imageUpdates[serviceName] ?? [])
 const isManual = computed(() => store.syncStates[serviceName]?.policy === 'manual')
-const tabs = computed(() => detailTabs(containers.value))
+const tabs = computed(() => detailTabs(containers.value, actions.value.length > 0))
 
 const fetchContainers = async () => {
   try {
     containers.value = await inspector.listContainers(serviceName)
     selectedContainer.value ||= containers.value[0]?.id ?? ''
   } catch (error) {
+    console.error(error)
+  }
+}
+
+const fetchActions = async () => {
+  try {
+    actions.value = await actionGateway.list(serviceName)
+  } catch (error) {
+    // A broken actions.yml hides the tab; the Files tab shows the file.
     console.error(error)
   }
 }
@@ -59,6 +71,7 @@ onMounted(() => {
   if (!service.value) store.fetchServices()
   store.fetchSyncStates()
   fetchContainers()
+  fetchActions()
 })
 
 usePolling(() => {
@@ -171,6 +184,7 @@ usePolling(() => {
       <ContainersTab v-if="activeTab === 'containers'" :containers="containers" @changed="fetchContainers" />
       <SecretsTab v-else-if="activeTab === 'secrets'" :service="serviceName" />
       <BackupsTab v-else-if="activeTab === 'backups'" :service="serviceName" />
+      <ActionsTab v-else-if="activeTab === 'actions'" :service="serviceName" :actions="actions" />
       <FilesTab v-else-if="activeTab === 'files'" :service="serviceName" />
       <DiffTab v-else-if="activeTab === 'diff'" :service="serviceName" />
       <HistoryTab v-else-if="activeTab === 'history'" :service="serviceName" />

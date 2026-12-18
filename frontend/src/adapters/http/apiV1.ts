@@ -1,6 +1,7 @@
 /** The `/api/v1` adapter. Wire types are generated: `npm run api:types`. */
 import type { Gateways } from '../../application/ports'
 import type { Deploy } from '../../domain/deploy'
+import { parseActionColor, type ActionRun } from '../../domain/action'
 import { parseChange } from '../../domain/diff'
 import { parseSyncPolicy, parseSyncState } from '../../domain/sync'
 import type { components } from './schema'
@@ -23,6 +24,13 @@ interface RequestFailure {
 const ROOT = '/api/v1'
 const segment = encodeURIComponent
 const serviceUrl = (name: string) => `${ROOT}/services/${segment(name)}`
+
+function toRun(d: Dto['ActionRunDto']): ActionRun {
+  return {
+    action: d.action, startedAt: d.started_at, finishedAt: d.finished_at,
+    outcome: d.outcome as ActionRun['outcome'], output: d.output,
+  }
+}
 
 export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateways {
   async function call<T>(request: Promise<{ data: unknown }>): Promise<T> {
@@ -136,6 +144,24 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
       },
       async deleteBackup(service, backup) {
         await call(http.delete(`${serviceUrl(service)}/backups/${segment(backup)}`))
+      },
+    },
+    actions: {
+      async list(service) {
+        const dtos = await call<Dto['ActionDto'][]>(http.get(`${serviceUrl(service)}/actions`))
+        return dtos.map((d) => ({
+          name: d.name, icon: d.icon ?? null, color: parseActionColor(d.color),
+          confirm: d.confirm, description: d.description ?? null,
+        }))
+      },
+      async run(service, action) {
+        return toRun(await call<Dto['ActionRunDto']>(
+          http.post(`${serviceUrl(service)}/actions/${segment(action)}`)))
+      },
+      async runs(service) {
+        const dtos = await call<Dto['ActionRunDto'][]>(
+          http.get(`${serviceUrl(service)}/actions/runs`))
+        return dtos.map(toRun)
       },
     },
     system: {

@@ -86,6 +86,21 @@ describe('ServiceDetailView', () => {
     expect(wrapper.text()).toContain('Not found')
   })
 
+  it('has an Actions tab only when the service defines actions', async () => {
+    const { wrapper: without } = await render(ServiceDetailView, { path })
+    expect(without.findAll('button').some((b) => b.text() === 'Actions')).toBe(false)
+
+    const fakes = fakeGateways()
+    fakes.gateways.actions.list.mockResolvedValue([
+      { name: 'Vacuum', icon: null, color: 'blue', confirm: false, description: null },
+    ])
+    const { wrapper, gateways } = await render(ServiceDetailView, { path, fakes })
+    await button(wrapper, 'Actions').trigger('click')
+    await button(wrapper, 'Vacuum').trigger('click')
+    await flushPromises()
+    expect(gateways.actions.run).toHaveBeenCalledWith('web', 'Vacuum')
+  })
+
   it('deletes a backup after confirmation', async () => {
     const fakes = fakeGateways()
     fakes.gateways.inspector.listContainers.mockResolvedValue([aContainer({ migrationEnabled: true })])
