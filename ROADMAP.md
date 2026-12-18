@@ -12,8 +12,6 @@ manual or automatic sync policy per service, self-heal, prune, rollback with a
 pause, deploy order and hooks, and flags for a changed secret or a newer image.
 
 Milestones 1.3 and 1.4 shipped together in 1.3.0, so there is no 1.4.0.
-Upgrading from 1.2 needs one change: see
-[upgrading to 1.3](./docs/guides/upgrading-to-1.3.md).
 
 ## 1.1: CI and releases
 

@@ -1,7 +1,7 @@
 # Upgrading to 1.0 (Rust backend)
 
-Your service repository does not change: `<bw:ITEM:FIELD>` placeholders,
-`gitops.*` labels and existing `_bkp_` backups keep working.
+Your service repository does not change: `<bw:ITEM:FIELD>` placeholders
+and existing `_bkp_` backups keep working.
 
 ## Before you start
 
@@ -69,7 +69,7 @@ vault before relying on it, see [Checking the vault connection](./checking-the-v
 - An empty `WORK_DIR` is cloned on start. Nothing is deployed by that first clone.
 - A service added by a commit is now deployed by the sync that pulls it.
 - A database migration stops on SQL errors during restore, and on a
-  `gitops.migration.driver` other than `postgres`.
+  `gitcompose.migration.driver` other than `postgres`.
 - If Docker cannot be queried, a deploy is refused instead of skipping the
   migration check.
 - Sessions are kept in memory: restarting the agent logs you out.
