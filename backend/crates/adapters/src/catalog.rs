@@ -124,6 +124,10 @@ fn services_of(document: &serde_norway::Value) -> Vec<ComposeService> {
             Some(ComposeService {
                 name: name.as_str()?.to_string(),
                 labels,
+                network_mode: service
+                    .get("network_mode")
+                    .and_then(|m| m.as_str())
+                    .map(str::to_string),
             })
         })
         .collect()

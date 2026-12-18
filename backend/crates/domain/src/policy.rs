@@ -54,6 +54,8 @@ pub const LABEL_AFTER: &str = "gitcompose.after";
 pub struct ComposeService {
     pub name: String,
     pub labels: HashMap<String, String>,
+    /// The `network_mode` of the service, as written.
+    pub network_mode: Option<String>,
 }
 
 /// A command run in a fresh container of the named compose service.
@@ -79,6 +81,10 @@ pub struct ServiceOptions {
     pub post_deploy: Vec<Hook>,
     /// Services to deploy before this one in the same sync.
     pub after: Vec<String>,
+    /// Services that use the network of another one (`network_mode:
+    /// service:x`). Compose stores the id of that container in their hash, so
+    /// the hash Git asks for can never match it.
+    pub shares_network: Vec<String>,
 }
 
 impl ServiceOptions {
@@ -116,6 +122,15 @@ impl ServiceOptions {
             pre_deploy: hooks(LABEL_PRE_DEPLOY),
             post_deploy: hooks(LABEL_POST_DEPLOY),
             after,
+            shares_network: services
+                .iter()
+                .filter(|s| {
+                    s.network_mode
+                        .as_deref()
+                        .is_some_and(|m| m.trim().starts_with("service:"))
+                })
+                .map(|s| s.name.clone())
+                .collect(),
         }
     }
 }

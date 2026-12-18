@@ -194,3 +194,41 @@ async fn a_service_that_matches_git_is_not_flagged() {
     kept_compose(&world, "services: {}");
     assert!(!world.statuses().all().await.unwrap()[0].secrets_changed);
 }
+
+fn sharing_network(world: &World) {
+    world.with(|s| {
+        s.options.insert(
+            "web".into(),
+            git_compose_domain::policy::ServiceOptions {
+                shares_network: vec!["app".into()],
+                ..Default::default()
+            },
+        )
+    });
+}
+
+#[tokio::test]
+async fn a_service_on_the_network_of_another_is_not_judged_by_its_hash() {
+    // Compose puts the id of the other container in the hash it stores, which
+    // `config --hash` cannot know, so the two never match.
+    let world = in_sync();
+    sharing_network(&world);
+    world.with(|s| s.containers = vec![running("app", "with-container-id")]);
+    kept_compose(&world, "services: {}");
+    let status = world.statuses().all().await.unwrap().remove(0);
+    assert_eq!(status.state, SyncState::Synced);
+    assert!(!status.secrets_changed);
+}
+
+#[tokio::test]
+async fn a_service_on_the_network_of_another_is_still_out_of_sync_when_it_stopped() {
+    let world = in_sync();
+    sharing_network(&world);
+    world.with(|s| s.containers = vec![container("web-app", "web", "exited")]);
+    world.with(|s| {
+        s.containers[0]
+            .labels
+            .insert("com.docker.compose.service".into(), "app".into())
+    });
+    assert_eq!(state(&world).await, SyncState::OutOfSync);
+}

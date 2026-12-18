@@ -140,3 +140,17 @@ async fn reads_hooks_and_order_with_the_service_that_carries_them() {
     assert_eq!(options.post_deploy[0].service, "worker");
     assert_eq!(options.post_deploy[0].command, "sh -c 'echo done'");
 }
+
+#[tokio::test]
+async fn reads_which_services_use_the_network_of_another() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "web/docker-compose.yml",
+        "services:\n  vpn:\n    image: x\n  kuma:\n    image: y\n    network_mode: service:vpn\n  plain:\n    image: z\n    network_mode: host\n",
+    );
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    let options = catalog.options(&service).await.unwrap();
+    assert_eq!(options.shares_network, ["kuma"]);
+}

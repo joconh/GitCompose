@@ -152,16 +152,28 @@ impl SyncStatuses {
 
         let wanted = self.wanted(service, head).await?;
         let containers = self.containers.in_project(&project_name(name)).await?;
+        // Their stored hash holds a container id that Git cannot know: take
+        // the hash as matching and judge only whether they run.
+        let shared = self
+            .catalog
+            .options(service)
+            .await
+            .unwrap_or_default()
+            .shares_network;
         let observed: Vec<Observed> = containers
             .iter()
             .filter_map(|c| {
+                let service_name = c.labels.get("com.docker.compose.service")?;
                 Some(Observed {
-                    service: c.labels.get("com.docker.compose.service")?,
+                    service: service_name,
                     state: &c.snapshot.state,
-                    hash: c
-                        .labels
-                        .get("com.docker.compose.config-hash")
-                        .map(String::as_str),
+                    hash: if shared.iter().any(|s| s == service_name) {
+                        wanted.get(service_name).map(String::as_str)
+                    } else {
+                        c.labels
+                            .get("com.docker.compose.config-hash")
+                            .map(String::as_str)
+                    },
                 })
             })
             .collect();
