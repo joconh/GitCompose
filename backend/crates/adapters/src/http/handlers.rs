@@ -165,6 +165,41 @@ pub async fn delete_backup(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(get, path = "/api/v1/services/{name}/actions",
+    params(("name" = String, Path)),
+    responses((status = 200, body = Vec<ActionDto>), (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody)))]
+pub async fn actions(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<ActionDto>> {
+    Ok(each(state.actions.list(&name).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/services/{name}/actions/runs",
+    params(("name" = String, Path)),
+    responses((status = 200, body = Vec<ActionRunDto>), (status = 404, body = ErrorBody)))]
+pub async fn action_runs(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<ActionRunDto>> {
+    Ok(each(state.actions.history(&name).await?))
+}
+
+/// Runs the action of that name from the service's `actions.yml`. A command
+/// that fails is a 200 with the outcome `failed`.
+#[utoipa::path(post, path = "/api/v1/services/{name}/actions/{action}",
+    params(("name" = String, Path), ("action" = String, Path)),
+    responses((status = 200, body = ActionRunDto), (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody)))]
+pub async fn run_action(
+    State(state): State<ApiState>,
+    Path((name, action)): Path<(String, String)>,
+) -> Response<ActionRunDto> {
+    let run = detached(async move { state.actions.run(&name, &action).await }).await?;
+    Ok(Json(run.into()))
+}
+
 #[utoipa::path(post, path = "/api/v1/containers/{id}/{action}",
     params(("id" = String, Path), ("action" = String, Path, description = "start, stop or restart")),
     responses((status = 204), (status = 404, body = ErrorBody)))]

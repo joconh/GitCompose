@@ -62,3 +62,29 @@ async fn keeps_a_pause_until_resumed() {
     store.resume("web").await.unwrap();
     assert_eq!(store.get("web").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn keeps_the_runs_of_actions_newest_first_and_trims_them() {
+    use git_compose_application::ports::ActionLog;
+    use git_compose_domain::actions::{ActionRun, Outcome};
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open(&dir.path().join("state.db"), 2).unwrap();
+    let run = |service: &str, action: &str| ActionRun {
+        service: service.into(),
+        action: action.into(),
+        started_at: "2026-03-10T09:08:07Z".parse().unwrap(),
+        finished_at: "2026-03-10T09:08:09Z".parse().unwrap(),
+        outcome: Outcome::Failed,
+        output: "boom".into(),
+    };
+    for action in ["a", "b", "c"] {
+        store.record(&run("db", action)).await.unwrap();
+    }
+    store.record(&run("web", "x")).await.unwrap();
+    let recent = ActionLog::recent(&store, "db", 10).await.unwrap();
+    let names: Vec<_> = recent.iter().map(|r| r.action.as_str()).collect();
+    assert_eq!(names, ["c", "b"]);
+    assert_eq!(recent[0].outcome, Outcome::Failed);
+    assert_eq!(recent[0].output, "boom");
+    assert_eq!(ActionLog::recent(&store, "web", 10).await.unwrap().len(), 1);
+}

@@ -60,10 +60,14 @@ Needed before the sync status can be trusted.
 - [x] Deploy order and hooks (`gitcompose.after`, `gitcompose.pre_deploy`, `gitcompose.post_deploy`)
 - [x] Flag newer image digests and changed vault secrets
 
+## Custom actions
+
+- [x] `actions.yml` per service: buttons that run a command, with confirmation,
+  run history and output ([guide](./docs/guides/custom-actions.md))
+
 ## Later
 
 - Scheduled PostgreSQL backups with retention and restore
-- Custom actions (see [the draft](./docs/guides/custom-actions.md))
 - Security: SSH host keys verified by default, server-side session expiry, login
   rate limit
 

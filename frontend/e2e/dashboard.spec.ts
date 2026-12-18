@@ -11,6 +11,7 @@ async function stubApi(page: Page, { loggedIn = true } = {}) {
       id: 'abc', name: 'web-1', status: 'running', state: 'running', uptime: '5m', image: 'nginx:1',
       ports: '80/tcp', created: '', migration_enabled: false,
     }],
+    '/api/v1/services/web/actions': [],
     '/api/v1/system/usage': {
       images: { count: 1, bytes: 2048 }, containers: { count: 0, bytes: 0 }, volumes: { count: 0, bytes: 0 },
     },

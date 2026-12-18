@@ -154,3 +154,84 @@ async fn reads_which_services_use_the_network_of_another() {
     let options = catalog.options(&service).await.unwrap();
     assert_eq!(options.shares_network, ["kuma"]);
 }
+
+async fn actions_of(
+    files: &[(&str, &str)],
+) -> git_compose_application::error::Result<Vec<git_compose_domain::actions::Action>> {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "db/docker-compose.yml", "services: {}");
+    for (file, content) in files {
+        write(dir.path(), file, content);
+    }
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    catalog.read_actions(&service).await
+}
+
+#[tokio::test]
+async fn reads_the_actions_of_a_service() {
+    let actions = actions_of(&[(
+        "db/actions.yml",
+        "actions:\n  - name: Vacuum\n    command: psql -c vacuum\n    icon: zap\n  - name: Restart\n    command: docker restart db\n    color: orange\n    confirm: true\n    description: Restarts it\n",
+    )])
+    .await
+    .unwrap();
+    assert_eq!(actions.len(), 2);
+    assert_eq!(actions[0].icon.as_deref(), Some("zap"));
+    assert!(!actions[0].confirm);
+    assert!(actions[1].confirm);
+    assert_eq!(actions[1].color.as_str(), "orange");
+}
+
+#[tokio::test]
+async fn a_service_without_a_manifest_has_no_actions() {
+    assert!(actions_of(&[]).await.unwrap().is_empty());
+    assert!(
+        actions_of(&[("db/actions.yml", "")])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_bad_manifest_is_invalid() {
+    for content in [
+        "actions: nope",
+        "actions:\n  - command: x",
+        "actions:\n  - name: a",
+        "actions:\n  - {name: a, command: x, color: teal}",
+        "actions:\n  - {name: a, command: x, confirm: maybe}",
+        "actions:\n  - {name: a, command: x}\n  - {name: a, command: y}",
+        "actions: [",
+    ] {
+        let result = actions_of(&[("db/actions.yml", content)]).await;
+        assert!(
+            matches!(
+                result,
+                Err(git_compose_application::error::Error::Invalid(_))
+            ),
+            "{content}: {result:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_linked_manifest_is_not_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "db/docker-compose.yml", "services: {}");
+    write(
+        dir.path(),
+        "outside.yml",
+        "actions:\n  - {name: a, command: x}",
+    );
+    std::os::unix::fs::symlink(
+        dir.path().join("outside.yml"),
+        dir.path().join("db/actions.yml"),
+    )
+    .unwrap();
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    assert!(catalog.read_actions(&service).await.unwrap().is_empty());
+}

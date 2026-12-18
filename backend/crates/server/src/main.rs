@@ -15,11 +15,13 @@ use git_compose_adapters::compose::ComposeCli;
 use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
 use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
+use git_compose_adapters::shell::ShellRunner;
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
-    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, ImageUpdates, Inspector,
-    MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
+    ActionRunner, Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer,
+    ImageUpdates, Inspector, MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses,
+    Synchronizer,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -55,7 +57,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
     )?);
     let git = Arc::new(LibGit::new(GitConfig {
         url: config.repo_url,
-        work_dir: config.work_dir,
+        work_dir: config.work_dir.clone(),
         ssh_key: config.ssh_key,
         known_hosts: config.known_hosts,
     }));
@@ -120,6 +122,12 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         notifier.clone(),
     ));
     let catalog_for_images = catalog.clone();
+    let actions = Arc::new(ActionRunner::new(
+        catalog.clone(),
+        Arc::new(ShellRunner::new(&config.work_dir)),
+        store.clone(),
+        clock.clone(),
+    ));
     let mut state = ApiState::new(
         synchronizer.clone(),
         deployer.clone(),
@@ -151,6 +159,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         )),
         Arc::new(ImageUpdates::new(catalog_for_images, docker.clone(), clock)),
         Arc::new(ContainerOperator::new(docker.clone(), store.clone())),
+        actions,
         docker.clone(),
         docker,
         AuthConfig {

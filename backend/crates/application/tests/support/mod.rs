@@ -11,9 +11,11 @@ use futures::stream::BoxStream;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::*;
 use git_compose_application::{
-    Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer, ImageUpdates, Inspector,
-    MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses, Synchronizer,
+    ActionRunner, Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer,
+    ImageUpdates, Inspector, MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses,
+    Synchronizer,
 };
+use git_compose_domain::actions::{Action, ActionRun};
 use git_compose_domain::container::ContainerSnapshot;
 use git_compose_domain::deploy::DeployRecord;
 use git_compose_domain::policy::ServiceOptions;
@@ -71,6 +73,12 @@ pub struct State {
     pub retries: Vec<PendingRetry>,
     /// Whether each `compose up` was told to recreate.
     pub recreated: Vec<bool>,
+    /// The actions of each service.
+    pub actions: HashMap<String, Vec<Action>>,
+    pub action_runs: Vec<ActionRun>,
+    /// What a command prints, and whether it fails (the reason).
+    pub command_output: String,
+    pub command_failure: Option<String>,
 }
 
 #[derive(Default, Clone)]
@@ -205,6 +213,9 @@ impl GitRepository for World {
 
 #[async_trait]
 impl ServiceCatalog for World {
+    async fn read_actions(&self, service: &ServiceDefinition) -> Result<Vec<Action>> {
+        Ok(self.with(|s| s.actions.get(&service.name).cloned().unwrap_or_default()))
+    }
     async fn list(&self) -> Result<Vec<ServiceDefinition>> {
         Ok(self.with(|s| s.services.clone()))
     }
@@ -706,11 +717,45 @@ impl World {
         ContainerOperator::new(self.arc(), self.arc())
     }
 
+    pub fn actions(&self) -> ActionRunner {
+        ActionRunner::new(self.arc(), self.arc(), self.arc(), self.arc())
+    }
+
     pub fn deploy_log(&self) -> DeployLog {
         DeployLog::new(self.arc(), self.arc(), self.arc())
     }
 
     pub fn backups(&self) -> Backups {
         Backups::new(self.arc(), self.arc(), self.arc())
+    }
+}
+
+#[async_trait]
+impl CommandRunner for World {
+    async fn run(&self, directory: &str, command: &str) -> Result<ComposeRun> {
+        self.record(format!("command {directory} {command}"))?;
+        Ok(ComposeRun {
+            output: self.with(|s| s.command_output.clone()),
+            failure: self.with(|s| s.command_failure.clone()),
+        })
+    }
+}
+
+#[async_trait]
+impl ActionLog for World {
+    async fn record(&self, run: &ActionRun) -> Result<()> {
+        self.with(|s| s.action_runs.push(run.clone()));
+        Ok(())
+    }
+    async fn recent(&self, service: &str, limit: usize) -> Result<Vec<ActionRun>> {
+        Ok(self.with(|s| {
+            s.action_runs
+                .iter()
+                .rev()
+                .filter(|r| r.service == service)
+                .take(limit)
+                .cloned()
+                .collect()
+        }))
     }
 }

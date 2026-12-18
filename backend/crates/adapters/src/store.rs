@@ -9,9 +9,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{
-    DeployHistory, DeployedCompose, DeployedComposes, Pause, Pauses, PendingRetry, RetryQueue,
-    UserStops,
+    ActionLog, DeployHistory, DeployedCompose, DeployedComposes, Pause, Pauses, PendingRetry,
+    RetryQueue, UserStops,
 };
+use git_compose_domain::actions::{ActionRun, Outcome as ActionOutcome};
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
 use rusqlite::types::Type;
 use rusqlite::{Connection, params};
@@ -63,6 +64,18 @@ const MIGRATIONS: &[&str] = &[
         commit_hash TEXT NOT NULL,
         since       TEXT NOT NULL
     );
+",
+    "
+    CREATE TABLE action_runs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        service     TEXT NOT NULL,
+        action      TEXT NOT NULL,
+        started_at  TEXT NOT NULL,
+        finished_at TEXT NOT NULL,
+        outcome     TEXT NOT NULL,
+        output      TEXT NOT NULL
+    );
+    CREATE INDEX action_runs_by_service ON action_runs (service, id);
 ",
 ];
 
@@ -428,6 +441,64 @@ impl Pauses for SqliteStore {
                 })
             })?;
             rows.next().transpose()
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl ActionLog for SqliteStore {
+    async fn record(&self, run: &ActionRun) -> Result<()> {
+        let run = run.clone();
+        let keep = i64::try_from(self.keep).unwrap_or(i64::MAX);
+        self.with(move |connection| {
+            let transaction = connection.transaction()?;
+            transaction.execute(
+                "INSERT INTO action_runs
+                    (service, action, started_at, finished_at, outcome, output)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    run.service,
+                    run.action,
+                    text(run.started_at),
+                    text(run.finished_at),
+                    run.outcome.as_str(),
+                    run.output,
+                ],
+            )?;
+            transaction.execute(
+                "DELETE FROM action_runs WHERE service = ?1 AND id NOT IN
+                    (SELECT id FROM action_runs WHERE service = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![run.service, keep],
+            )?;
+            transaction.commit()
+        })
+        .await
+    }
+
+    async fn recent(&self, service: &str, limit: usize) -> Result<Vec<ActionRun>> {
+        let service = service.to_string();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.with(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT service, action, started_at, finished_at, outcome, output
+                 FROM action_runs WHERE service = ?1 ORDER BY id DESC LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![service, limit], |row| {
+                let started: String = row.get(2)?;
+                let finished: String = row.get(3)?;
+                let outcome: String = row.get(4)?;
+                Ok(ActionRun {
+                    service: row.get(0)?,
+                    action: row.get(1)?,
+                    started_at: time(&started)?,
+                    finished_at: time(&finished)?,
+                    outcome: ActionOutcome::parse(&outcome)
+                        .ok_or_else(|| conversion(format!("unknown outcome {outcome:?}")))?,
+                    output: row.get(5)?,
+                })
+            })?;
+            rows.collect()
         })
         .await
     }

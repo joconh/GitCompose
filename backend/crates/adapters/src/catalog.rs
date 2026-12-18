@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{ServiceCatalog, ServiceDefinition};
+use git_compose_domain::actions::{Action, MANIFEST, check_unique};
 use git_compose_domain::files::is_viewable;
 use git_compose_domain::policy::{ComposeService, ServiceOptions};
 
@@ -181,4 +182,55 @@ impl ServiceCatalog for FileCatalog {
         let directory = self.root.join(&service.directory);
         blocking(move || Ok(viewable_files(&directory))).await
     }
+
+    async fn read_actions(&self, service: &ServiceDefinition) -> Result<Vec<Action>> {
+        let path = self.root.join(&service.directory).join(MANIFEST);
+        blocking(move || {
+            // A link could lead anywhere: only a file of the service counts.
+            let is_file = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+            if !is_file {
+                return Ok(Vec::new());
+            }
+            parse_actions(&read(&path.to_string_lossy())?)
+        })
+        .await
+    }
+}
+
+fn parse_actions(content: &str) -> Result<Vec<Action>> {
+    let invalid = |reason: String| Error::Invalid(format!("Invalid {MANIFEST}: {reason}"));
+    let document: serde_norway::Value =
+        serde_norway::from_str(content).map_err(|e| invalid(e.to_string()))?;
+    if document.is_null() {
+        return Ok(Vec::new());
+    }
+    let entries = match document.get("actions") {
+        None | Some(serde_norway::Value::Null) => return Ok(Vec::new()),
+        Some(value) => value
+            .as_sequence()
+            .ok_or_else(|| invalid("`actions` must be a list".into()))?,
+    };
+    let actions = entries
+        .iter()
+        .map(|entry| {
+            let text = |key: &str| entry.get(key).and_then(|v| v.as_str());
+            let confirm = match entry.get("confirm") {
+                None | Some(serde_norway::Value::Null) => false,
+                Some(v) => v
+                    .as_bool()
+                    .ok_or_else(|| "`confirm` must be true or false".to_string())?,
+            };
+            Action::new(
+                text("name"),
+                text("icon"),
+                text("color"),
+                text("command"),
+                confirm,
+                text("description"),
+            )
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(invalid)?;
+    check_unique(&actions).map_err(invalid)?;
+    Ok(actions)
 }

@@ -1,3 +1,4 @@
+import type { ActionRun, ServiceAction } from '../domain/action'
 import type { Backup } from '../domain/backup'
 import type { Deploy } from '../domain/deploy'
 import type { ComposeDiff } from '../domain/diff'
@@ -42,6 +43,15 @@ export interface BackupGateway {
   deleteBackup(service: string, backup: string): Promise<void>
 }
 
+export interface ActionGateway {
+  /** The actions the service defines in its `actions.yml`. */
+  list(service: string): Promise<ServiceAction[]>
+  /** Runs one. A command that fails resolves with the outcome `failed`. */
+  run(service: string, action: string): Promise<ActionRun>
+  /** Newest first. */
+  runs(service: string): Promise<ActionRun[]>
+}
+
 export interface SystemGateway {
   getDiskUsage(): Promise<DiskUsage>
   /** Deleting volumes destroys data, so it is never implied. */
@@ -79,6 +89,7 @@ export interface Gateways {
   inspector: ServiceInspector
   containers: ContainerControl
   backups: BackupGateway
+  actions: ActionGateway
   system: SystemGateway
   logs: LogStream
   stats: StatsStream

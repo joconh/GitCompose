@@ -40,6 +40,9 @@ curl -b jar http://localhost:8000/api/v1/services
 | `GET /services/{name}/secrets` | Which placeholders resolve; never the values |
 | `GET /services/{name}/backups` | Migration backups |
 | `DELETE /services/{name}/backups/{backup}` | Delete one |
+| `GET /services/{name}/actions` | The actions of the service's `actions.yml`: `name`, `icon`, `color`, `confirm`, `description`. Never the command. `[]` without the file, `422` for an invalid one |
+| `POST /services/{name}/actions/{action}` | Run the action of that name. `200` with `{action, started_at, finished_at, outcome, output}`; a command that fails has `outcome` `failed` |
+| `GET /services/{name}/actions/runs` | The latest runs, newest first |
 | `POST /containers/{id}/{action}` | `start`, `stop` or `restart` |
 | `GET /containers/{id}/logs` | WebSocket: log text |
 | `GET /containers/{id}/stats` | WebSocket: `{cpu, memory, memory_limit}` |

@@ -57,6 +57,14 @@ export function fakeGateways() {
       listBackups: vi.fn().mockResolvedValue([{ name: 'data_bkp_1', size: '1M', date: 'today' }]),
       deleteBackup: vi.fn().mockResolvedValue(undefined),
     },
+    actions: {
+      list: vi.fn().mockResolvedValue([]),
+      run: vi.fn().mockResolvedValue({
+        action: 'Vacuum', startedAt: '2026-03-10T09:00:00Z', finishedAt: '2026-03-10T09:00:02Z',
+        outcome: 'succeeded', output: 'VACUUM',
+      }),
+      runs: vi.fn().mockResolvedValue([]),
+    },
     system: {
       getDiskUsage: vi.fn().mockResolvedValue(usage),
       prune: vi.fn().mockResolvedValue(report),
