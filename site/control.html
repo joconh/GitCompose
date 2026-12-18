@@ -19,7 +19,7 @@
 <nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html" aria-current="page">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Hold a service back: manual sync</a></li><li><a href="#self-heal">Repair drift: self-heal</a></li><li><a href="#prune">Clean up what you delete: prune</a></li><li><a href="#rollback">Roll back</a></li><li><a href="#order">Deploy order</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#flags">What the dashboard flags</a></li><li><a href="#upgrading">Upgrading to 1.3</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Hold a service back: manual sync</a></li><li><a href="#self-heal">Repair drift: self-heal</a></li><li><a href="#prune">Clean up what you delete: prune</a></li><li><a href="#rollback">Roll back</a></li><li><a href="#order">Deploy order</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#flags">What the dashboard flags</a></li></ul></aside><article class="doc">
 <h1>Control</h1>
 <p class="lead">By default the agent deploys what changed and leaves everything else alone. These options, all set with <code>gitcompose.*</code> labels in the compose file, give you more control. All of them are off or neutral unless you ask.</p>
 <p>A label goes on any service of the compose file. The project is deployed as a whole, so the agent reads the labels of all its services together.</p>
@@ -89,20 +89,6 @@
 <li><strong>Update available.</strong> The registry gives the image tag another digest than the copy on the server. Redeploy does not pull a tag it already has: run <code>docker compose pull</code> on the server.</li>
 </ul>
 <p>Neither deploys anything. The agent asks each registry at most once every 6 hours per image, through the Docker daemon, so a private registry works if the daemon is logged in. Images pinned by digest or named with a variable are not checked.</p>
-
-<h2 id="upgrading">Upgrading to 1.3</h2>
-<p>Every label the agent reads now starts with <code>gitcompose.</code>. The old <code>gitops.*</code> names are <strong>no longer read</strong>, with no warning.</p>
-<div class="table"><table>
-<thead><tr><th>Before</th><th>Now</th></tr></thead>
-<tbody>
-<tr><td><code>gitops.migration.*</code></td><td><code>gitcompose.migration.*</code> (<code>enabled</code>, <code>driver</code>, <code>strategy</code>, <code>user</code>, <code>volume_path</code>)</td></tr>
-<tr><td><code>gitops.depends_on</code></td><td><code>gitcompose.depends_on</code></td></tr>
-</tbody></table></div>
-<p>Rename them in your services repository, push, then update the agent:</p>
-<pre><code>grep -rl &#x27;gitops\.&#x27; --include=docker-compose.yml . \
-  | xargs sed -i &#x27;s/gitops\.\(migration\|depends_on\)/gitcompose.\1/g&#x27;
-git commit -am &quot;Rename the git-compose labels&quot; &amp;&amp; git push</code></pre>
-<p>A service that still has the old labels is deployed normally, but its major-version upgrade is not migrated. Check any database before you raise its image version.</p>
 </article></div></main>
 </div>
 <footer><div class="bar">
