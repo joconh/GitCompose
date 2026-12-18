@@ -32,7 +32,7 @@ TELEGRAM_CHAT_ID=
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ADMIN_TOKEN` | required | Dashboard login |
+| `ADMIN_TOKEN` | required | Dashboard login; at least 16 characters (`openssl rand -hex 32`). A session lasts 30 days, then you sign in again |
 | `GIT_REPO_URL` | none | Repository to watch; without it nothing is polled |
 | `WORK_DIR` | `/data` | Where it is cloned |
 | `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, pending retries, rollback pauses, the record of containers you stopped on purpose, the last deployed files (for the diff) and action runs; services are then treated as new. To back it up, copy `state.db` together with `state.db-wal` and `state.db-shm`, or run `sqlite3 state.db .backup copy.db` |

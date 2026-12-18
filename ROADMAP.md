@@ -65,11 +65,19 @@ Needed before the sync status can be trusted.
 - [x] `actions.yml` per service: buttons that run a command, with confirmation,
   run history and output ([guide](./docs/guides/custom-actions.md))
 
+## 1.3.2 and 1.4 (in progress)
+
+- [x] Fixes from a code review: self-heal and stopped containers, rollback export
+  collisions, merge keys, the environment Compose sees, paused services
+- [x] Sessions expire on the server after 30 days, at most 50 are kept, failed
+  logins are handled one at a time, and `ADMIN_TOKEN` needs 16 characters
+- [ ] Run as a non-root user, multi-arch image, pinned actions, SBOM and signing
+- [ ] Timeouts on Compose, `bw` and Git
+
 ## Later
 
 - Scheduled PostgreSQL backups with retention and restore
-- Security: SSH host keys verified by default, server-side session expiry, login
-  rate limit
+- Security: SSH host keys verified by default, closing open log streams on logout
 
 ## Not planned
 

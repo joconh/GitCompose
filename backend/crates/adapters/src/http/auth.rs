@@ -1,9 +1,9 @@
 //! A single admin token buys a random session id, kept in an HttpOnly cookie.
 //! Browsers send it on WebSocket upgrades too.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Request, State};
@@ -18,7 +18,11 @@ use super::ApiState;
 use super::error::{ApiError, ErrorBody};
 
 const COOKIE: &str = "gc_session";
-const MAX_AGE_SECONDS: u64 = 30 * 24 * 3600;
+/// Browsers are told the same lifetime the server enforces.
+pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// Signing in again from a new browser closes the oldest session beyond this.
+const MAX_SESSIONS: usize = 50;
 
 pub struct AuthConfig {
     pub admin_token: String,
@@ -26,12 +30,19 @@ pub struct AuthConfig {
     pub secure_cookie: bool,
     /// Slows down guessing.
     pub failure_delay: Duration,
+    /// How long a session lasts after sign-in; the server forgets it then.
+    pub session_ttl: Duration,
 }
 
-/// Sessions live in memory, so a restart logs everyone out.
+/// Sessions live in memory, so a restart logs everyone out. They also expire
+/// on the server after `session_ttl`.
 pub struct Sessions {
     config: AuthConfig,
-    active: Mutex<HashSet<String>>,
+    /// Session id to when it expires.
+    active: Mutex<HashMap<String, Instant>>,
+    /// Held while a failed login waits, so wrong guesses are made one at a
+    /// time however many connections send them.
+    guessing: tokio::sync::Mutex<()>,
 }
 
 impl Sessions {
@@ -39,6 +50,7 @@ impl Sessions {
         Self {
             config,
             active: Mutex::default(),
+            guessing: tokio::sync::Mutex::default(),
         }
     }
 
@@ -57,10 +69,20 @@ impl Sessions {
             )
         })?;
         let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        self.active
-            .lock()
-            .expect("sessions poisoned")
-            .insert(id.clone());
+        let now = Instant::now();
+        let mut active = self.active.lock().expect("sessions poisoned");
+        active.retain(|_, expires| *expires > now);
+        while active.len() >= MAX_SESSIONS {
+            let oldest = active
+                .iter()
+                .min_by_key(|(_, expires)| **expires)
+                .map(|(id, _)| id.clone());
+            match oldest {
+                Some(oldest) => active.remove(&oldest),
+                None => break,
+            };
+        }
+        active.insert(id.clone(), now + self.config.session_ttl);
         Ok(id)
     }
 
@@ -69,7 +91,15 @@ impl Sessions {
     }
 
     fn is_open(&self, id: &str) -> bool {
-        self.active.lock().expect("sessions poisoned").contains(id)
+        let mut active = self.active.lock().expect("sessions poisoned");
+        match active.get(id) {
+            Some(expires) if *expires > Instant::now() => true,
+            Some(_) => {
+                active.remove(id);
+                false
+            }
+            None => false,
+        }
     }
 
     fn cookie(&self, value: &str, max_age: u64) -> String {
@@ -138,11 +168,14 @@ pub async fn login(
     Json(credentials): Json<Credentials>,
 ) -> Result<Response, ApiError> {
     if !state.sessions.accepts(&credentials.token) {
+        let _one_at_a_time = state.sessions.guessing.lock().await;
         tokio::time::sleep(state.sessions.config.failure_delay).await;
         return Err(ApiError::unauthorized());
     }
     let id = state.sessions.open()?;
-    let cookie = state.sessions.cookie(&id, MAX_AGE_SECONDS);
+    let cookie = state
+        .sessions
+        .cookie(&id, state.sessions.config.session_ttl.as_secs());
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 

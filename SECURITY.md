@@ -19,7 +19,7 @@ lets a request run something on the host is in scope.
 ## Running it safely
 
 - Serve the dashboard over HTTPS and set `COOKIE_SECURE=true`.
-- Use a long random `ADMIN_TOKEN` (`openssl rand -hex 32`).
+- Use a long random `ADMIN_TOKEN` (`openssl rand -hex 32`); the agent refuses one shorter than 16 characters.
 - Set `SSH_KNOWN_HOSTS`; without it Git host keys are not verified.
 - Do not expose the dashboard to the internet without a reverse proxy
   (see [the guide](./docs/guides/reverse-proxy.md)).

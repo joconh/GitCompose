@@ -52,7 +52,7 @@ cargo test --workspace
 cargo test --workspace -- --ignored   # needs Docker; creates gc-test-* resources
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
-ADMIN_TOKEN=dev WORK_DIR=/tmp/gc-work cargo run -p git-compose-server
+ADMIN_TOKEN=dev-token-0123456789 WORK_DIR=/tmp/gc-work cargo run -p git-compose-server
 ```
 
 ### Frontend (`frontend/`, Vue 3 and TypeScript)
