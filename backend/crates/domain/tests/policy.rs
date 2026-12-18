@@ -40,6 +40,7 @@ mod options {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect::<HashMap<_, _>>(),
+            network_mode: None,
         }
     }
 
@@ -94,6 +95,7 @@ fn prune_is_on_only_when_clearly_asked_for() {
         let service = ComposeService {
             name: "app".into(),
             labels,
+            network_mode: None,
         };
         assert_eq!(
             ServiceOptions::from_services(&[service]).prune,
@@ -115,6 +117,7 @@ mod hooks_and_order {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect::<HashMap<_, _>>(),
+            network_mode: None,
         }
     }
 
@@ -154,5 +157,30 @@ mod hooks_and_order {
             service("worker", &[("gitcompose.after", "db")]),
         ]);
         assert_eq!(options.after, ["db", "cache"]);
+    }
+}
+
+mod shared_network {
+    use std::collections::HashMap;
+
+    use git_compose_domain::policy::{ComposeService, ServiceOptions};
+
+    fn service(name: &str, network_mode: Option<&str>) -> ComposeService {
+        ComposeService {
+            name: name.into(),
+            labels: HashMap::new(),
+            network_mode: network_mode.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_service_that_uses_the_network_of_another_is_listed() {
+        let options = ServiceOptions::from_services(&[
+            service("vpn", None),
+            service("kuma", Some("service:vpn")),
+            service("host", Some("host")),
+            service("other", Some("container:fixed-name")),
+        ]);
+        assert_eq!(options.shares_network, ["kuma"]);
     }
 }
