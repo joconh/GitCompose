@@ -14,7 +14,7 @@ use git_compose_adapters::clock::SystemClock;
 use git_compose_adapters::compose::ComposeCli;
 use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
-use git_compose_adapters::http::{ApiState, AuthConfig, openapi, router};
+use git_compose_adapters::http::{ApiState, AuthConfig, SESSION_TTL, openapi, router};
 use git_compose_adapters::shell::ShellRunner;
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
@@ -167,6 +167,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             admin_token: config.admin_token,
             secure_cookie: config.secure_cookie,
             failure_delay: Duration::from_secs(1),
+            session_ttl: SESSION_TTL,
         },
     );
     if let Some(secret) = &config.webhook_secret {

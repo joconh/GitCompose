@@ -20,7 +20,7 @@ use git_compose_application::{
 };
 use utoipa::OpenApi;
 
-pub use auth::AuthConfig;
+pub use auth::{AuthConfig, SESSION_TTL};
 pub use webhook::{MIN_SECRET, sign};
 
 #[derive(Clone)]

@@ -22,6 +22,10 @@ fn app(world: &World) -> Router {
 }
 
 fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
+    app_lasting(world, deployer, Duration::from_secs(3600))
+}
+
+fn app_lasting(world: &World, deployer: Arc<Deployer>, session_ttl: Duration) -> Router {
     router(ApiState::new(
         Arc::new(world.synchronizer()),
         deployer.clone(),
@@ -39,6 +43,7 @@ fn app_with(world: &World, deployer: Arc<Deployer>) -> Router {
             admin_token: TOKEN.into(),
             secure_cookie: false,
             failure_delay: Duration::ZERO,
+            session_ttl,
         },
     ))
 }
@@ -163,6 +168,35 @@ async fn logging_out_ends_the_session() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(
         get(&app, &cookie, "/api/v1/session").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_session_ends_on_the_server_when_its_time_is_up() {
+    let world = World::default();
+    let app = app_lasting(&world, world.deployer(), Duration::from_millis(50));
+    let cookie = login(&app).await;
+    assert_eq!(
+        get(&app, &cookie, "/api/v1/session").await.0,
+        StatusCode::NO_CONTENT
+    );
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        get(&app, &cookie, "/api/v1/session").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn the_oldest_session_is_closed_when_there_are_too_many() {
+    let app = app(&World::default());
+    let first = login(&app).await;
+    for _ in 0..50 {
+        login(&app).await;
+    }
+    assert_eq!(
+        get(&app, &first, "/api/v1/session").await.0,
         StatusCode::UNAUTHORIZED
     );
 }
@@ -529,6 +563,7 @@ mod webhook {
                     admin_token: TOKEN.into(),
                     secure_cookie: false,
                     failure_delay: Duration::ZERO,
+                    session_ttl: Duration::from_secs(3600),
                 },
             )
             .with_webhook(SECRET),

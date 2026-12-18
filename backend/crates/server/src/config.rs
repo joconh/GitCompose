@@ -68,8 +68,7 @@ impl Config {
             },
             telegram_token: get("TELEGRAM_BOT_TOKEN"),
             telegram_chat: get("TELEGRAM_CHAT_ID"),
-            admin_token: get("ADMIN_TOKEN")
-                .ok_or("ADMIN_TOKEN is required: it protects the dashboard and API")?,
+            admin_token: admin_token(get("ADMIN_TOKEN"))?,
             webhook_secret,
             secure_cookie: flag("COOKIE_SECURE"),
             port: u16::try_from(number("PORT", 8000)?).map_err(|_| "PORT must be below 65536")?,
@@ -78,9 +77,24 @@ impl Config {
     }
 }
 
+/// Shortest token accepted, so a guessable one is refused at startup.
+const MIN_ADMIN_TOKEN: usize = 16;
+
+fn admin_token(value: Option<String>) -> Result<String, String> {
+    let token = value.ok_or("ADMIN_TOKEN is required: it protects the dashboard and API")?;
+    if token.len() < MIN_ADMIN_TOKEN {
+        return Err(format!(
+            "ADMIN_TOKEN must be at least {MIN_ADMIN_TOKEN} characters; try `openssl rand -hex 32`"
+        ));
+    }
+    Ok(token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TOKEN: &str = "0123456789abcdef";
 
     fn read(pairs: &[(&str, &str)]) -> Result<Config, String> {
         Config::from_vars(|name| {
@@ -98,8 +112,14 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_short_admin_token() {
+        let error = read(&[("ADMIN_TOKEN", "short")]).err().unwrap();
+        assert!(error.contains("at least 16"), "{error}");
+    }
+
+    #[test]
     fn keeps_the_existing_defaults() {
-        let config = read(&[("ADMIN_TOKEN", "t")]).unwrap();
+        let config = read(&[("ADMIN_TOKEN", TOKEN)]).unwrap();
         assert_eq!(config.work_dir, PathBuf::from("/data"));
         assert_eq!(config.state_dir, PathBuf::from("/data/.git-compose"));
         assert_eq!(config.poll_interval, Duration::from_secs(300));
@@ -112,7 +132,7 @@ mod tests {
     #[test]
     fn reads_the_existing_variables() {
         let config = read(&[
-            ("ADMIN_TOKEN", "t"),
+            ("ADMIN_TOKEN", TOKEN),
             ("GIT_REPO_URL", "git@host:repo.git"),
             ("WORK_DIR", "/w"),
             ("POLL_INTERVAL", "5"),
@@ -141,25 +161,28 @@ mod tests {
 
     #[test]
     fn the_state_directory_follows_the_work_directory_unless_set() {
-        let moved = read(&[("ADMIN_TOKEN", "t"), ("WORK_DIR", "/w")]).unwrap();
+        let moved = read(&[("ADMIN_TOKEN", TOKEN), ("WORK_DIR", "/w")]).unwrap();
         assert_eq!(moved.state_dir, PathBuf::from("/w/.git-compose"));
-        let set = read(&[("ADMIN_TOKEN", "t"), ("STATE_DIR", "/s")]).unwrap();
+        let set = read(&[("ADMIN_TOKEN", TOKEN), ("STATE_DIR", "/s")]).unwrap();
         assert_eq!(set.state_dir, PathBuf::from("/s"));
     }
 
     #[test]
     fn the_webhook_is_off_without_a_secret_and_needs_a_long_one() {
-        assert_eq!(read(&[("ADMIN_TOKEN", "t")]).unwrap().webhook_secret, None);
         assert_eq!(
-            read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", " ")])
+            read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().webhook_secret,
+            None
+        );
+        assert_eq!(
+            read(&[("ADMIN_TOKEN", TOKEN), ("WEBHOOK_SECRET", " ")])
                 .unwrap()
                 .webhook_secret,
             None
         );
         let secret = "0123456789abcdef";
-        let on = read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", secret)]).unwrap();
+        let on = read(&[("ADMIN_TOKEN", TOKEN), ("WEBHOOK_SECRET", secret)]).unwrap();
         assert_eq!(on.webhook_secret.as_deref(), Some(secret));
-        let weak = read(&[("ADMIN_TOKEN", "t"), ("WEBHOOK_SECRET", "short")]);
+        let weak = read(&[("ADMIN_TOKEN", TOKEN), ("WEBHOOK_SECRET", "short")]);
         assert!(weak.err().unwrap().contains("WEBHOOK_SECRET"));
     }
 
@@ -170,7 +193,9 @@ mod tests {
             ("POLL_INTERVAL", "x"),
             ("PORT", "70000"),
         ] {
-            let error = read(&[("ADMIN_TOKEN", "t"), (name, value)]).err().unwrap();
+            let error = read(&[("ADMIN_TOKEN", TOKEN), (name, value)])
+                .err()
+                .unwrap();
             assert!(error.contains(name), "{error}");
         }
     }
