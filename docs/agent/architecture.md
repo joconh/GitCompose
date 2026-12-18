@@ -20,10 +20,13 @@ One deploy per service runs at a time.
 2. Check whether a [database migration](../guides/database-migrations.md) is
    needed and run it.
 3. `docker compose up -d --remove-orphans`. With secrets, the file is rewritten
-   to `docker-compose-tmp.yml` (readable only by its owner, removed afterwards)
+   to `docker-compose-tmp-<pid>-<n>.yml` (readable only by its owner, removed afterwards)
    with each placeholder replaced by `${GIT_COMPOSE_SECRET_n}`. The values are
    set as environment variables of that one `docker compose` process, so they are
-   never written to disk and Compose cannot reinterpret them.
+   never written to disk and Compose cannot reinterpret them. Compose also
+   gets only a short list of variables from the agent (`PATH`, `HOME`, `DOCKER_*`,
+   `COMPOSE_*`, proxy and locale ones), so the agent's own settings such as
+   `PORT` or `ADMIN_TOKEN` never reach a service's `${...}` interpolation.
 
 ## Shutdown
 

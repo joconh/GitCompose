@@ -83,6 +83,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         history: store.clone(),
         deployed: store.clone(),
         retries: store.clone(),
+        pauses: store.clone(),
         clock: clock.clone(),
     }));
     let synchronizer = Arc::new(Synchronizer::new(

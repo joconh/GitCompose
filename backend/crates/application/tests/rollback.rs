@@ -153,3 +153,25 @@ fn pause(commit: &str) -> Pause {
         since: "2026-03-10T09:00:00Z".parse().unwrap(),
     }
 }
+
+#[tokio::test]
+async fn a_sync_deploy_that_queued_before_the_pause_does_not_run_after_it() {
+    let world = world();
+    world.with(|s| {
+        s.pauses.insert(
+            "web".into(),
+            Pause {
+                service: "web".into(),
+                commit: "c1".into(),
+                since: "2026-03-10T09:00:00Z".parse().unwrap(),
+            },
+        )
+    });
+    let deployer = world.deployer();
+    for trigger in [Trigger::Sync, Trigger::Retry, Trigger::Heal] {
+        assert!(deployer.deploy_as("web", trigger).await.is_err());
+    }
+    assert!(!world.happened("up web"));
+    // Someone asking for it by hand still can.
+    deployer.deploy_as("web", Trigger::Manual).await.unwrap();
+}

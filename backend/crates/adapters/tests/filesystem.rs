@@ -109,6 +109,11 @@ async fn reads_the_sync_policy_from_labels_in_either_form() {
             "services:\n  a:\n    image: x\n  b:\n    labels: [\"gitcompose.sync=manual\"]\n",
             Manual,
         ),
+        // Inherited through a merge key, as Compose reads it.
+        (
+            "x-common: &common\n  labels:\n    gitcompose.sync: manual\nservices:\n  a:\n    <<: *common\n    image: x\n",
+            Manual,
+        ),
     ];
     for (compose, expected) in cases {
         let dir = tempfile::tempdir().unwrap();

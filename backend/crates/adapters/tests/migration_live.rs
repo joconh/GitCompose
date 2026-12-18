@@ -160,7 +160,8 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
         })),
         history: store.clone(),
         deployed: store.clone(),
-        retries: store,
+        retries: store.clone(),
+        pauses: store,
         clock: Arc::new(SystemClock),
     });
 

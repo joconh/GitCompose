@@ -62,7 +62,14 @@ impl Synchronizer {
 
     /// Pulls the repository and redeploys the services that changed.
     pub async fn run(&self) -> Result<()> {
+        self.run_notifying(|| {}).await
+    }
+
+    /// Like [`run`](Self::run), calling `started` once it holds its turn, so a
+    /// caller can tell a sync that is waiting from one that has begun.
+    pub async fn run_notifying(&self, started: impl FnOnce()) -> Result<()> {
         let _guard = self.running.lock().await;
+        started();
         let changed = match self.pull().await {
             Ok(changed) => changed,
             Err(error) => {

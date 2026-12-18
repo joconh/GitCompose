@@ -112,8 +112,10 @@ pub async fn receive(
     }
     let synchronizer = state.sync.clone();
     tokio::spawn(async move {
-        webhook.queued.store(false, Ordering::SeqCst);
-        if let Err(error) = synchronizer.run().await {
+        // Cleared once this sync has its turn: until then, a later push would
+        // be fetched by it anyway.
+        let started = || webhook.queued.store(false, Ordering::SeqCst);
+        if let Err(error) = synchronizer.run_notifying(started).await {
             tracing::error!(%error, "sync started by a webhook failed");
         }
     });

@@ -297,6 +297,33 @@ async fn exports_a_directory_as_it_was_at_a_commit() {
 }
 
 #[tokio::test]
+async fn concurrent_exports_into_one_parent_do_not_mix() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    commit(&f.author, "other/docker-compose.yml", "other", "second");
+    push(&f.author);
+    f.agent.update().await.unwrap();
+    let head = f.agent.head().await.unwrap().hash;
+    let web = f.root.path().join("snap/web");
+    let other = f.root.path().join("snap/other");
+    let (a, b) = tokio::join!(
+        f.agent.export(&head, "web", web.to_str().unwrap()),
+        f.agent.export(&head, "other", other.to_str().unwrap()),
+    );
+    a.unwrap();
+    b.unwrap();
+    assert_eq!(
+        fs::read_to_string(web.join("docker-compose.yml")).unwrap(),
+        "v1"
+    );
+    assert_eq!(
+        fs::read_to_string(other.join("docker-compose.yml")).unwrap(),
+        "other"
+    );
+    assert!(!web.join("other").exists() && !other.join("web").exists());
+}
+
+#[tokio::test]
 async fn exporting_an_unknown_commit_or_directory_is_an_error_and_leaves_dest_alone() {
     let f = fixture();
     f.agent.ensure_cloned().await.unwrap();
