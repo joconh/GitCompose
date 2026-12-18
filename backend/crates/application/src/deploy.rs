@@ -26,6 +26,7 @@ pub struct DeployDeps {
     pub history: Arc<dyn DeployHistory>,
     pub deployed: Arc<dyn DeployedComposes>,
     pub retries: Arc<dyn RetryQueue>,
+    pub pauses: Arc<dyn Pauses>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -133,6 +134,14 @@ impl Deployer {
             )
             .await;
             return Err(error);
+        }
+
+        // A rollback may have paused the service while this deploy queued; it
+        // would put what Git has now over the rollback.
+        if matches!(trigger, Trigger::Sync | Trigger::Retry | Trigger::Heal)
+            && self.deps.pauses.get(name).await?.is_some()
+        {
+            return Err(Error::Invalid(format!("{name} is paused")));
         }
 
         let started = self.deps.clock.now();

@@ -618,6 +618,7 @@ impl World {
             history: self.arc(),
             deployed: self.arc(),
             retries: self.arc(),
+            pauses: self.arc(),
             clock: self.arc(),
         }))
     }

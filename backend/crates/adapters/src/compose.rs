@@ -12,7 +12,7 @@ use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{ComposeRun, ComposeRunner, Injection, ServiceDefinition};
 use tokio::process::Command;
 
-use crate::catalog::INJECTED_FILE;
+use crate::catalog::INJECTED_PREFIX;
 use crate::external;
 
 /// A hook that hangs would hold the service's deploy lock for ever.
@@ -26,6 +26,41 @@ impl ComposeCli {
     pub fn new(docker: impl Into<PathBuf>) -> Self {
         Self {
             docker: docker.into(),
+        }
+    }
+}
+
+/// Variables Compose and the Docker CLI need. The agent's own settings
+/// (`ADMIN_TOKEN`, `BW_*`, `PORT`, ...) must not reach Compose interpolation,
+/// where they would beat a service's `.env` file.
+fn passes_to_compose(name: &str) -> bool {
+    matches!(
+        name,
+        "PATH"
+            | "HOME"
+            | "USER"
+            | "LANG"
+            | "TZ"
+            | "XDG_RUNTIME_DIR"
+            | "TMPDIR"
+            | "HTTP_PROXY"
+            | "HTTPS_PROXY"
+            | "NO_PROXY"
+            | "http_proxy"
+            | "https_proxy"
+            | "no_proxy"
+            | "SSL_CERT_FILE"
+            | "SSL_CERT_DIR"
+    ) || name.starts_with("DOCKER_")
+        || name.starts_with("COMPOSE_")
+        || name.starts_with("LC_")
+}
+
+fn restrict_environment(command: &mut Command) {
+    command.env_clear();
+    for (name, value) in std::env::vars_os() {
+        if name.to_str().is_some_and(passes_to_compose) {
+            command.env(name, value);
         }
     }
 }
@@ -57,6 +92,13 @@ impl Drop for PrivateFile {
     }
 }
 
+/// Unique per call: status checks and deploys of one service may overlap.
+fn injected_name() -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{INJECTED_PREFIX}-{}-{n}.yml", std::process::id())
+}
+
 /// The compose file to run against, and the directory to run in.
 struct Prepared {
     directory: PathBuf,
@@ -73,7 +115,7 @@ impl Prepared {
             .ok_or_else(|| Error::Invalid("Compose file has no directory".into()))?
             .to_path_buf();
         let rewritten = injection
-            .map(|i| PrivateFile::create(directory.join(INJECTED_FILE), &i.content))
+            .map(|i| PrivateFile::create(directory.join(injected_name()), &i.content))
             .transpose()
             .map_err(external)?;
         Ok(Self {
@@ -96,6 +138,7 @@ impl ComposeCli {
         args: &[&str],
     ) -> Command {
         let mut command = Command::new(&self.docker);
+        restrict_environment(&mut command);
         command
             .args(["compose", "-f"])
             .arg(prepared.file())
@@ -191,7 +234,9 @@ impl ComposeRunner for ComposeCli {
 
     async fn down(&self, project: &str) -> Result<ComposeRun> {
         // No `-v`: volumes are never removed.
-        let output = Command::new(&self.docker)
+        let mut command = Command::new(&self.docker);
+        restrict_environment(&mut command);
+        let output = command
             .args(["compose", "-p", project, "down", "--remove-orphans"])
             .stdin(Stdio::null())
             .kill_on_drop(true)

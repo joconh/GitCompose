@@ -104,25 +104,15 @@ fn clone(config: &GitConfig) -> Result<bool> {
     if let Some(lines) = &config.known_hosts {
         install_known_hosts(lines)?;
     }
-    let occupied = fs::read_dir(&config.work_dir).is_ok_and(|mut entries| entries.next().is_some());
-    if occupied {
-        return clone_beside_existing_files(config, url);
-    }
-    let repo = RepoBuilder::new()
-        .fetch_options(fetch_options(config))
-        .clone(url, &config.work_dir)
-        .map_err(external)?;
-    if repo.is_empty().map_err(external)? {
-        // Keeping it would leave a branch that can never be updated.
-        fs::remove_dir_all(config.work_dir.join(".git")).map_err(external)?;
-        return Err(Error::Invalid("The repository has no commits yet".into()));
-    }
-    Ok(true)
+    // Always beside the work directory's own files, then moved in with `.git`
+    // last: a clone killed halfway must not leave a `.git` that looks finished.
+    clone_beside_existing_files(config, url)
 }
 
 /// libgit2 clones only into an empty directory, but the agent keeps its own
 /// database inside the work directory by default, and creates it before the
-/// first clone. So the repository is cloned next to it and then moved in.
+/// first clone. So the repository is cloned into a staging directory and then
+/// moved in.
 fn clone_beside_existing_files(config: &GitConfig, url: &str) -> Result<bool> {
     let staging = config.work_dir.join(CLONE_DIR);
     // Left by a clone that was interrupted.
@@ -271,7 +261,13 @@ fn export_directory(config: &GitConfig, commit: &str, directory: &str, dest: &Pa
         .parent()
         .ok_or_else(|| Error::Invalid("The destination has no parent".into()))?;
     fs::create_dir_all(parent).map_err(external)?;
-    let building = parent.join(format!(".building-{}", std::process::id()));
+    // Unique per call: exports into one parent (one per service) may overlap.
+    static EXPORTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let building = parent.join(format!(
+        ".building-{}-{}",
+        std::process::id(),
+        EXPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = fs::remove_dir_all(&building);
     let written = write_tree(&repo, &tree, &building);
     if let Err(error) = written {

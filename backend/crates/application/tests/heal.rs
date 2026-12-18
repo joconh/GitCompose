@@ -88,6 +88,18 @@ async fn respects_a_container_the_user_stopped() {
 }
 
 #[tokio::test]
+async fn respects_a_stop_recorded_with_the_short_id_the_dashboard_sends() {
+    let world = drifted();
+    world.with(|s| {
+        s.containers[0].snapshot.state = "exited".into();
+        s.containers[0].id = "0123456789abcdef".repeat(4);
+        s.user_stops.insert("0123456789ab".into());
+    });
+    assert!(world.healer().heal().await.unwrap().is_empty());
+    assert!(!world.happened("up web"));
+}
+
+#[tokio::test]
 async fn heals_a_container_that_stopped_by_itself() {
     let world = drifted();
     world.with(|s| s.containers[0].snapshot.state = "exited".into());

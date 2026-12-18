@@ -82,9 +82,13 @@ impl Healer {
     /// Someone stopped a container of the service and it is still down.
     async fn stopped_on_purpose(&self, service: &str, stopped: &HashSet<String>) -> bool {
         match self.containers.in_project(&project_name(service)).await {
-            Ok(containers) => containers
-                .iter()
-                .any(|c| stopped.contains(&c.id) && c.snapshot.state != "running"),
+            Ok(containers) => containers.iter().any(|c| {
+                // The dashboard sends the 12-character id; Docker's own is longer.
+                c.snapshot.state != "running"
+                    && stopped
+                        .iter()
+                        .any(|id| !id.is_empty() && c.id.starts_with(id.as_str()))
+            }),
             Err(error) => {
                 tracing::warn!(service, %error, "cannot read containers");
                 true

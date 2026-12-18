@@ -15,7 +15,7 @@ use crate::{blocking, external};
 
 pub(crate) const COMPOSE_FILE: &str = "docker-compose.yml";
 /// Holds injected secrets while compose runs.
-pub(crate) const INJECTED_FILE: &str = "docker-compose-tmp.yml";
+pub(crate) const INJECTED_PREFIX: &str = "docker-compose-tmp";
 
 pub struct FileCatalog {
     root: PathBuf,
@@ -78,7 +78,7 @@ fn viewable_files(directory: &Path) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     walk(directory, &mut |path, name, is_symlink| {
         // A symlink could point anywhere on the agent's filesystem.
-        if is_symlink || name == INJECTED_FILE || !is_viewable(name) {
+        if is_symlink || name.starts_with(INJECTED_PREFIX) || !is_viewable(name) {
             return;
         }
         match fs::read_to_string(path) {
@@ -148,8 +148,7 @@ impl ServiceCatalog for FileCatalog {
 
     async fn image_of(&self, service: &ServiceDefinition, key: &str) -> Result<Option<String>> {
         let content = self.read_compose(service).await?;
-        let document: serde_norway::Value = serde_norway::from_str(&content)
-            .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
+        let document = parse_compose(&content)?;
         Ok(document
             .get("services")
             .and_then(|services| services.get(key))
@@ -160,8 +159,7 @@ impl ServiceCatalog for FileCatalog {
 
     async fn images(&self, service: &ServiceDefinition) -> Result<Vec<String>> {
         let content = self.read_compose(service).await?;
-        let document: serde_norway::Value = serde_norway::from_str(&content)
-            .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
+        let document = parse_compose(&content)?;
         Ok(document
             .get("services")
             .and_then(|s| s.as_mapping())
@@ -173,8 +171,7 @@ impl ServiceCatalog for FileCatalog {
     }
 
     async fn options_in(&self, content: &str) -> Result<ServiceOptions> {
-        let document: serde_norway::Value = serde_norway::from_str(content)
-            .map_err(|e| Error::Invalid(format!("Invalid compose file: {e}")))?;
+        let document = parse_compose(content)?;
         Ok(ServiceOptions::from_services(&services_of(&document)))
     }
 
@@ -195,6 +192,15 @@ impl ServiceCatalog for FileCatalog {
         })
         .await
     }
+}
+
+/// Parses a compose file with its `<<:` merge keys applied, as Compose reads
+/// it: labels and images inherited from an anchor count.
+fn parse_compose(content: &str) -> Result<serde_norway::Value> {
+    let invalid = |e: serde_norway::Error| Error::Invalid(format!("Invalid compose file: {e}"));
+    let mut document: serde_norway::Value = serde_norway::from_str(content).map_err(invalid)?;
+    document.apply_merge().map_err(invalid)?;
+    Ok(document)
 }
 
 fn parse_actions(content: &str) -> Result<Vec<Action>> {
