@@ -24,6 +24,8 @@ pub struct BitwardenConfig {
     pub session: Option<String>,
     pub insecure_tls: bool,
     pub ca_file: Option<String>,
+    /// For each `bw` call: a hung one would hold the session lock and every deploy.
+    pub timeout: std::time::Duration,
 }
 
 impl Default for BitwardenConfig {
@@ -37,6 +39,7 @@ impl Default for BitwardenConfig {
             session: None,
             insecure_tls: false,
             ca_file: None,
+            timeout: std::time::Duration::from_secs(120),
         }
     }
 }
@@ -119,9 +122,16 @@ impl BitwardenCli {
                 command.env(name, value);
             }
         }
-        let output = command
-            .output()
+        let output = tokio::time::timeout(self.config.timeout, command.output())
             .await
+            .map_err(|_| {
+                // The command is killed when the future is dropped.
+                Failure::Other(external(format!(
+                    "bw {} took longer than {} seconds",
+                    args.first().unwrap_or(&""),
+                    self.config.timeout.as_secs().max(1)
+                )))
+            })?
             .map_err(|e| Failure::Other(external(format!("cannot run bw: {e}"))))?;
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());

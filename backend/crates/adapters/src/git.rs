@@ -24,6 +24,9 @@ pub struct GitConfig {
     pub known_hosts: Option<String>,
 }
 
+/// Longest a clone or fetch may take.
+const NETWORK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 pub struct LibGit {
     config: Arc<GitConfig>,
 }
@@ -335,7 +338,12 @@ impl LibGit {
 
     async fn run<T: Send + 'static>(&self, work: fn(&GitConfig) -> Result<T>) -> Result<T> {
         let config = self.config.clone();
-        blocking(move || work(&config)).await
+        // libgit2 has no timeout of its own. A call that hangs is given up on
+        // (its thread ends whenever the network lets it) so that the poll
+        // loop and the shutdown carry on.
+        tokio::time::timeout(NETWORK_TIMEOUT, blocking(move || work(&config)))
+            .await
+            .map_err(|_| Error::External("the Git server did not answer in time".into()))?
     }
 }
 
