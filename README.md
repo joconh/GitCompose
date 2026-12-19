@@ -78,8 +78,17 @@ docker pull ghcr.io/joconh/gitcompose:1.3.1   # a version, or :latest
 A release is started by hand. A maintainer raises `version` under
 `[workspace.package]` in `backend/Cargo.toml`, merges it, then runs the **Release**
 workflow from the Actions tab with that version. It runs the tests, pushes the
-image as `<version>` and `latest`, tags the commit `v<version>` and creates a
-GitHub release. Tick `dry_run` to build the image without publishing anything.
+image for amd64 and arm64 as `<version>` with an SBOM and build provenance,
+signs it, tags the commit `v<version>`, creates a GitHub release and only then
+points `latest` at it. Tick `dry_run` to build the image without publishing anything.
+To check a signature:
+
+```bash
+cosign verify ghcr.io/joconh/gitcompose:1.3.1 \
+  --certificate-identity-regexp '^https://github.com/joconh/GitCompose/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 The dashboard and `GET /api/v1/status` show the running version.
 
 ## Contributing

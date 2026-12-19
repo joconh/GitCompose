@@ -72,7 +72,8 @@ Needed before the sync status can be trusted.
 - [x] Sessions expire on the server after 30 days, at most 50 are kept, failed
   logins are handled one at a time, and `ADMIN_TOKEN` needs 16 characters
 - [x] Multi-arch image (amd64 and arm64) from the next release
-- [ ] Run as a non-root user, pinned actions, SBOM and signing
+- [x] Actions pinned by commit, SBOM, provenance and keyless signing of releases, a vulnerability scan of the image on pull requests, `latest` moved only after the tag and release exist
+- [ ] Run as a non-root user
 - [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 
 ## Later
