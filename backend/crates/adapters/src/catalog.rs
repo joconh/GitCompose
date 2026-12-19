@@ -64,8 +64,10 @@ fn relative(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
-/// A directory that cannot be read is an error, not a service that is gone:
-/// prune would take its containers down.
+/// A directory that fails to read (I/O error) is an error, not a service that
+/// is gone: prune would take its containers down. A directory that is not
+/// permitted is skipped: containers often own their data directories, and that
+/// does not change from one pass to the next.
 fn list_services(root: &Path) -> Result<Vec<ServiceDefinition>> {
     let mut services = Vec::new();
     let walked = walk(root, &mut |path, name, _| {
@@ -83,6 +85,7 @@ fn list_services(root: &Path) -> Result<Vec<ServiceDefinition>> {
     });
     match walked {
         Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && services.is_empty() => {}
         Err(error) => return Err(external(error)),
     }
