@@ -11,7 +11,8 @@ whether each service matches Git. Release 1.3.0 also lets you control it: a
 manual or automatic sync policy per service, self-heal, prune, rollback with a
 pause, deploy order and hooks, and flags for a changed secret or a newer image.
 
-Milestones 1.3 and 1.4 shipped together in 1.3.0, so there is no 1.4.0.
+Milestones 1.3 and 1.4 shipped together in 1.3.0. Release 1.4.0 adds the hardening and
+reliability work listed under "1.3.2 and 1.4".
 
 ## 1.1: CI and releases
 
@@ -65,7 +66,7 @@ Needed before the sync status can be trusted.
 - [x] `actions.yml` per service: buttons that run a command, with confirmation,
   run history and output ([guide](./docs/guides/custom-actions.md))
 
-## 1.3.2 and 1.4 (in progress)
+## 1.3.2 and 1.4 (released in 1.4.0)
 
 - [x] Fixes from a code review: self-heal and stopped containers, rollback export
   collisions, merge keys, the environment Compose sees, paused services

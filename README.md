@@ -25,6 +25,7 @@ Follow the [quickstart](./docs/guides/quickstart.md). You need Docker, a Git
 repository with your services, and a Bitwarden or Vaultwarden account.
 
 Upgrading from 0.x? Read [Upgrading to 1.0](./docs/guides/upgrading-to-1.0.md).
+Upgrading from 1.3? Read [Upgrading to 1.4](./docs/guides/upgrading-to-1.4.md).
 
 ## Documentation
 
@@ -74,7 +75,7 @@ npm run api:types      # after changing the API
 Images are published to the GitHub container registry:
 
 ```bash
-docker pull ghcr.io/joconh/gitcompose:1.3.1   # a version, or :latest
+docker pull ghcr.io/joconh/gitcompose:1.4.0   # a version, or :latest
 ```
 
 A release is started by hand. A maintainer raises `version` under
@@ -86,7 +87,7 @@ points `latest` at it. Tick `dry_run` to build the image without publishing anyt
 To check a signature:
 
 ```bash
-cosign verify ghcr.io/joconh/gitcompose:1.3.1 \
+cosign verify ghcr.io/joconh/gitcompose:1.4.0 \
   --certificate-identity-regexp '^https://github.com/joconh/GitCompose/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
