@@ -4,6 +4,7 @@ mod config;
 mod shutdown;
 
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -291,6 +292,21 @@ impl StopSignals {
     }
 }
 
+/// `git-compose-server backup <file>`: copies the state database to a new file.
+/// It reads the same `STATE_DIR` and `WORK_DIR` as the agent, so run it in the
+/// agent's container: `docker exec <container> git-compose-server backup /data/state-backup.db`.
+fn backup(target: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let target = target.ok_or("usage: git-compose-server backup <new file>")?;
+    let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let work_dir = variable("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from);
+    let state_dir =
+        variable("STATE_DIR").map_or_else(|| work_dir.join(".git-compose"), PathBuf::from);
+    let source = state_dir.join("state.db");
+    SqliteStore::backup(&source, std::path::Path::new(&target)).map_err(|e| e.to_string())?;
+    println!("copied {} to {target}", source.display());
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().nth(1).as_deref() == Some("openapi") {
@@ -299,6 +315,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // A missing .env file is normal.
     let _ = dotenvy::dotenv();
+    if std::env::args().nth(1).as_deref() == Some("backup") {
+        return backup(std::env::args().nth(2));
+    }
     tracing_subscriber::fmt()
         .with_ansi(std::io::stdout().is_terminal())
         .with_env_filter(

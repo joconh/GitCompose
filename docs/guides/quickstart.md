@@ -35,7 +35,7 @@ TELEGRAM_CHAT_ID=
 | `ADMIN_TOKEN` | required | Dashboard login; at least 16 characters (`openssl rand -hex 32`). A session lasts 30 days, then you sign in again |
 | `GIT_REPO_URL` | none | Repository to watch; without it nothing is polled |
 | `WORK_DIR` | `/data` | Where it is cloned |
-| `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, pending retries, rollback pauses, the record of containers you stopped on purpose, the last deployed files (for the diff) and action runs; services are then treated as new. To back it up, copy `state.db` together with `state.db-wal` and `state.db-shm`, or run `sqlite3 state.db .backup copy.db` |
+| `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, pending retries, rollback pauses, the record of containers you stopped on purpose, the last deployed files (for the diff) and action runs; services are then treated as new. To back it up while the agent runs, use `docker exec git-compose-agent git-compose-server backup /data/state-backup.db` (see [Backing up the agent's state](./backup-state.md)) |
 | `POLL_INTERVAL` | `300` | Seconds between checks |
 | `SSH_PRIVATE_KEY` | none | Key contents, instead of mounting `/root/.ssh/id_rsa` |
 | `GIT_TOKEN` | none | Access token for an `https://` repository (read access is enough). Without it the container's Git credential helpers are used |
