@@ -28,24 +28,33 @@ impl FileCatalog {
 }
 
 /// Visits every file below `dir`, skipping hidden directories. Symlinked
-/// directories are not followed.
-fn walk(dir: &Path, visit: &mut impl FnMut(&Path, &str, bool)) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+/// directories are not followed. The first directory that cannot be read is
+/// an error, after the rest has been visited.
+fn walk(dir: &Path, visit: &mut impl FnMut(&Path, &str, bool)) -> std::io::Result<()> {
+    let mut first_error = None;
+    for entry in fs::read_dir(dir)? {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                first_error.get_or_insert(error);
+                continue;
+            }
+        };
         let Ok(kind) = entry.file_type() else {
             continue;
         };
         let name = entry.file_name().to_string_lossy().into_owned();
         if kind.is_dir() {
-            if !name.starts_with('.') {
-                walk(&entry.path(), visit);
+            if !name.starts_with('.')
+                && let Err(error) = walk(&entry.path(), visit)
+            {
+                first_error.get_or_insert(error);
             }
         } else {
             visit(&entry.path(), &name, kind.is_symlink());
         }
     }
+    first_error.map_or(Ok(()), Err)
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -55,9 +64,13 @@ fn relative(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
-fn list_services(root: &Path) -> Vec<ServiceDefinition> {
+/// A directory that fails to read (I/O error) is an error, not a service that
+/// is gone: prune would take its containers down. A directory that is not
+/// permitted is skipped: containers often own their data directories, and that
+/// does not change from one pass to the next.
+fn list_services(root: &Path) -> Result<Vec<ServiceDefinition>> {
     let mut services = Vec::new();
-    walk(root, &mut |path, name, _| {
+    let walked = walk(root, &mut |path, name, _| {
         let Some(dir) = path.parent() else { return };
         let Some(service) = dir.file_name() else {
             return;
@@ -70,13 +83,19 @@ fn list_services(root: &Path) -> Vec<ServiceDefinition> {
             });
         }
     });
+    match walked {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && services.is_empty() => {}
+        Err(error) => return Err(external(error)),
+    }
     services.sort_by(|a, b| (&a.name, &a.directory).cmp(&(&b.name, &b.directory)));
-    services
+    Ok(services)
 }
 
 fn viewable_files(directory: &Path) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
-    walk(directory, &mut |path, name, is_symlink| {
+    let _ = walk(directory, &mut |path, name, is_symlink| {
         // A symlink could point anywhere on the agent's filesystem.
         if is_symlink || name.starts_with(INJECTED_PREFIX) || !is_viewable(name) {
             return;
@@ -138,7 +157,7 @@ fn services_of(document: &serde_norway::Value) -> Vec<ComposeService> {
 impl ServiceCatalog for FileCatalog {
     async fn list(&self) -> Result<Vec<ServiceDefinition>> {
         let root = self.root.clone();
-        blocking(move || Ok(list_services(&root))).await
+        blocking(move || list_services(&root)).await
     }
 
     async fn read_compose(&self, service: &ServiceDefinition) -> Result<String> {

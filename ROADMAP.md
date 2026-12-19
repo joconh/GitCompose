@@ -81,6 +81,7 @@ Needed before the sync status can be trusted.
 - [x] Prometheus metrics at `/api/v1/metrics` (`METRICS_TOKEN`)
 - [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 - [x] Rollback is refused, naming the files, when the service uses relative bind mounts or `env_file`s that Git does not have
+- [x] Project names follow Compose (`my.app` is `myapp`), and a directory that fails to read stops sync and prune instead of looking like a deleted service
 
 ## Later
 
