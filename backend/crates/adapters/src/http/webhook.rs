@@ -9,6 +9,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
+use subtle::ConstantTimeEq;
 
 use super::ApiState;
 use super::error::{ApiError, ErrorBody};
@@ -46,6 +47,12 @@ impl Webhook {
         mac.update(body);
         mac.verify_slice(&expected).is_ok()
     }
+
+    /// GitLab sends the secret itself, not a signature of the body, in
+    /// `X-Gitlab-Token`. The comparison does not stop at the first differing byte.
+    fn accepts_token(&self, token: &str) -> bool {
+        !self.secret.is_empty() && bool::from(token.as_bytes().ct_eq(&self.secret))
+    }
 }
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
@@ -76,7 +83,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 /// Syncs now. The answer comes at once: Git hosts give up after about ten
 /// seconds, and a sync can deploy for much longer.
 #[utoipa::path(post, path = "/api/v1/webhook",
-    description = "Only exists when WEBHOOK_SECRET is set. The body must be signed: X-Hub-Signature-256 (sha256=<hex>, HMAC-SHA256 of the body) or X-Gitea-Signature (hex).",
+    description = "Only exists when WEBHOOK_SECRET is set. The body must be signed: X-Hub-Signature-256 (sha256=<hex>, HMAC-SHA256 of the body) or X-Gitea-Signature (hex); or, from GitLab, X-Gitlab-Token must equal the secret.",
     responses(
         (status = 202, description = "A sync was started or is already waiting"),
         (status = 200, description = "A ping, or an event that is not a push"),
@@ -90,17 +97,28 @@ pub async fn receive(
 ) -> Result<StatusCode, ApiError> {
     // The route exists only with a secret; this is the same answer as for none.
     let webhook = state.webhook.clone().ok_or_else(ApiError::unauthorized)?;
-    let signature = header(&headers, "x-hub-signature-256")
-        .or_else(|| header(&headers, "x-gitea-signature"))
-        .ok_or_else(ApiError::unauthorized)?;
-    if !webhook.verifies(&body, signature) {
+    let authorized = if let Some(signature) =
+        header(&headers, "x-hub-signature-256").or_else(|| header(&headers, "x-gitea-signature"))
+    {
+        webhook.verifies(&body, signature)
+    } else if let Some(token) = header(&headers, "x-gitlab-token") {
+        webhook.accepts_token(token)
+    } else {
+        return Err(ApiError::unauthorized());
+    };
+    if !authorized {
         tracing::warn!("a webhook with a wrong signature was refused");
         return Err(ApiError::unauthorized());
     }
 
-    let event = header(&headers, "x-github-event")
-        .or_else(|| header(&headers, "x-gitea-event"))
-        .unwrap_or("push");
+    let event = match header(&headers, "x-gitlab-event") {
+        // GitLab names its events in words; its push is "Push Hook".
+        Some("Push Hook") => "push",
+        Some(_) => "other",
+        None => header(&headers, "x-github-event")
+            .or_else(|| header(&headers, "x-gitea-event"))
+            .unwrap_or("push"),
+    };
     if event != "push" {
         // `ping` is sent when the webhook is created; others are not ours.
         return Ok(StatusCode::OK);

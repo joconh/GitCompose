@@ -635,6 +635,27 @@ mod webhook {
     }
 
     #[tokio::test]
+    async fn gitlab_sends_the_secret_as_a_token() {
+        let world = World::default();
+        let app = with_secret(&world);
+        let push = [("x-gitlab-token", SECRET), ("x-gitlab-event", "Push Hook")];
+        assert_eq!(status(&app, hook(&push, PUSH)).await, StatusCode::ACCEPTED);
+        assert!(synced(&world).await);
+
+        // Other events are acknowledged and ignored; a wrong token is refused.
+        let other = [("x-gitlab-token", SECRET), ("x-gitlab-event", "Issue Hook")];
+        assert_eq!(status(&app, hook(&other, PUSH)).await, StatusCode::OK);
+        let wrong = [
+            ("x-gitlab-token", "not-the-secret-0000"),
+            ("x-gitlab-event", "Push Hook"),
+        ];
+        assert_eq!(
+            status(&app, hook(&wrong, PUSH)).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
     async fn anything_not_signed_with_the_secret_is_refused_and_syncs_nothing() {
         let world = World::default();
         let app = with_secret(&world);
