@@ -8,6 +8,7 @@ pub mod docker;
 pub mod git;
 pub mod http;
 pub mod shell;
+pub mod sops;
 pub mod store;
 pub mod telegram;
 

@@ -150,6 +150,10 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
         catalog: catalog.clone(),
         compose: Arc::new(ComposeCli::new("docker")),
         secrets,
+        files: Arc::new(git_compose_adapters::sops::SopsFiles::new(
+            root.clone(),
+            "sops",
+        )),
         notifier,
         migrator,
         git: Arc::new(LibGit::new(GitConfig {

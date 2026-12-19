@@ -205,3 +205,58 @@ async fn a_long_output_is_cut_to_its_end() {
     assert!(output.len() < 20_000);
     assert!(output.ends_with("THE END"));
 }
+
+#[tokio::test]
+async fn variables_from_encrypted_files_reach_compose_as_variables() {
+    let world = World::default();
+    world.add_service("web", "pw: ${DB_PASSWORD}");
+    world.with(|s| {
+        s.encrypted
+            .insert("web".into(), vec![("DB_PASSWORD".into(), "hunter2".into())]);
+    });
+    world.deployer().deploy("web").await.unwrap();
+    let injection = world.with(|s| s.uploaded[0].clone()).unwrap();
+    assert_eq!(injection.content, "pw: ${DB_PASSWORD}");
+    assert_eq!(
+        injection.variables,
+        [("DB_PASSWORD".to_string(), "hunter2".to_string())]
+    );
+    // Never in what is recorded or sent out.
+    assert!(!world.events().iter().any(|e| e.contains("hunter2")));
+    assert!(world.with(|s| s.records.iter().all(|r| !r.output.contains("hunter2"))));
+}
+
+#[tokio::test]
+async fn encrypted_files_and_vault_secrets_work_together_but_may_not_clash() {
+    let world = World::default();
+    world.add_service("web", "pw: <bw:db:password>\nkey: ${API_KEY}");
+    world.with(|s| {
+        s.vault.insert(
+            "db".into(),
+            git_compose_domain::secrets::VaultItem {
+                password: Some("vault-pw".into()),
+                ..Default::default()
+            },
+        );
+        s.encrypted
+            .insert("web".into(), vec![("API_KEY".into(), "k".into())]);
+    });
+    world.deployer().deploy("web").await.unwrap();
+    let injection = world.with(|s| s.uploaded[0].clone()).unwrap();
+    assert!(injection.content.contains("${GIT_COMPOSE_SECRET_0}"));
+    assert_eq!(injection.variables.len(), 2);
+    assert!(
+        injection
+            .variables
+            .contains(&("API_KEY".into(), "k".into()))
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_decrypted_stops_the_deploy() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.failing.push("decrypt web".into()));
+    assert!(world.deployer().deploy("web").await.is_err());
+    assert!(!world.happened("up web"));
+}

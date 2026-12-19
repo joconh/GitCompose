@@ -10,3 +10,25 @@ CVE-2026-97048
 CVE-2026-97049
 CVE-2026-97050
 CVE-2026-97053
+
+# The same class of Go standard library and x/net problems in the pinned SOPS
+# binary (v3.13.3, the latest release). The agent runs sops only to decrypt a
+# local file with a local age key: no server, no untrusted network input.
+# Remove when SOPS ships a build with a newer Go, and bump SOPS_VERSION.
+CVE-2026-111943
+CVE-2026-116587
+CVE-2026-33818
+CVE-2026-39821
+CVE-2026-46600
+CVE-2026-56851
+CVE-2026-56853
+CVE-2026-56854
+CVE-2026-56858
+CVE-2026-56859
+CVE-2026-56860
+CVE-2026-56862
+CVE-2026-78667
+CVE-2026-78669
+CVE-2026-84304
+CVE-2026-84445
+CVE-2026-97031

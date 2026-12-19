@@ -48,6 +48,22 @@ RUN case "${TARGETARCH}" in \
     && chmod +x /usr/local/bin/bw \
     && rm bw.zip
 
+# SOPS, to decrypt `*.sops.env` files kept in Git. Verified by checksum like the
+# other tools. To update: pick a release on https://github.com/getsops/sops/releases
+# and take the sha256 of sops-<version>.linux.amd64 and .arm64 from its
+# checksums.txt.
+ARG SOPS_VERSION=v3.13.3
+ARG SOPS_SHA256_AMD64=e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+ARG SOPS_SHA256_ARM64=53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77
+RUN case "${TARGETARCH}" in \
+      amd64) sum="${SOPS_SHA256_AMD64}" ;; \
+      arm64) sum="${SOPS_SHA256_ARM64}" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.${TARGETARCH}" -o /usr/local/bin/sops \
+    && echo "${sum}  /usr/local/bin/sops" | sha256sum -c - \
+    && chmod +x /usr/local/bin/sops
+
 # Docker Compose plugin, verified by checksum like the Bitwarden CLI.
 # To update: pick a release on https://github.com/docker/compose/releases and
 # take the sha256 of docker-compose-linux-x86_64 and -aarch64 from its checksums.txt.

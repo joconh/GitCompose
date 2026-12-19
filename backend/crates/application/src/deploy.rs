@@ -20,6 +20,7 @@ pub struct DeployDeps {
     pub catalog: Arc<dyn ServiceCatalog>,
     pub compose: Arc<dyn ComposeRunner>,
     pub secrets: Arc<dyn SecretStore>,
+    pub files: Arc<dyn SecretFiles>,
     pub notifier: Arc<dyn Notifier>,
     pub migrator: Migrator,
     pub git: Arc<dyn GitRepository>,
@@ -413,10 +414,36 @@ impl Deployer {
     /// The compose file with its secrets taken out, or `None` if it has none.
     async fn resolve_secrets(&self, service: &ServiceDefinition) -> Result<Option<Injection>> {
         let content = self.deps.catalog.read_compose(service).await?;
+        let from_files = self.deps.files.variables(&service.directory).await?;
         let placeholders = find_placeholders(&content);
-        if placeholders.is_empty() {
+        if placeholders.is_empty() && from_files.is_empty() {
             return Ok(None);
         }
+        let (content, mut variables) = if placeholders.is_empty() {
+            (content, Vec::new())
+        } else {
+            let resolved = self.resolve_placeholders(service, &content).await?;
+            (resolved.content, resolved.variables)
+        };
+        // Values from encrypted files are plain variables for the compose
+        // file to use as `${NAME}`.
+        for (name, value) in from_files {
+            if variables.iter().any(|(existing, _)| *existing == name) {
+                return Err(Error::Invalid(format!(
+                    "{name} is defined by more than one encrypted file"
+                )));
+            }
+            variables.push((name, value));
+        }
+        Ok(Some(Injection { content, variables }))
+    }
+
+    async fn resolve_placeholders(
+        &self,
+        service: &ServiceDefinition,
+        content: &str,
+    ) -> Result<git_compose_domain::secrets::Externalized> {
+        let placeholders = find_placeholders(content);
         if let Err(error) = self.deps.secrets.refresh().await {
             tracing::warn!(%error, "vault refresh failed");
         }
@@ -427,7 +454,7 @@ impl Deployer {
                 items.insert(placeholder.item.clone(), item);
             }
         }
-        let resolved = externalize(&content, |p| {
+        let resolved = externalize(content, |p| {
             items
                 .get(&p.item)?
                 .as_ref()?
@@ -449,10 +476,7 @@ impl Deployer {
                 "a secret contains `$`; it is passed to Compose as it is, without `$$` escaping"
             );
         }
-        Ok(Some(Injection {
-            content: resolved.content,
-            variables: resolved.variables,
-        }))
+        Ok(resolved)
     }
 }
 

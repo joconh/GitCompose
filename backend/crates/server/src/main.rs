@@ -17,6 +17,7 @@ use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
 use git_compose_adapters::http::{ApiState, AuthConfig, SESSION_TTL, openapi, router};
 use git_compose_adapters::shell::ShellRunner;
+use git_compose_adapters::sops::SopsFiles;
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::{
@@ -81,6 +82,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         catalog: catalog.clone(),
         compose: compose.clone(),
         secrets: secrets.clone(),
+        files: Arc::new(SopsFiles::new(config.work_dir.clone(), "sops")),
         notifier: notifier.clone(),
         migrator,
         git: git.clone(),

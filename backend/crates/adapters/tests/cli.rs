@@ -326,3 +326,121 @@ async fn a_vault_call_that_hangs_is_killed_and_reported() {
     assert!(error.to_string().contains("took longer"), "{error}");
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
+
+// ----- sops
+
+fn encrypted(root: &Path, file: &str, json: &str) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, json).unwrap();
+}
+
+/// Stands in for `sops decrypt ... <file>`: the "encrypted" files hold the JSON
+/// it would print, except those named `bad`, which it refuses.
+const STUB_SOPS: &str = r#"
+for last; do :; done
+case "$last" in
+  *bad*) echo "Failed to get the data key" >&2; exit 1 ;;
+  *env.sops.env) echo "{\"SEEN\": \"${CARGO_MANIFEST_DIR:-none}\"}"; exit 0 ;;
+  *hang*) sleep 30 ;;
+esac
+cat "$last"
+"#;
+
+fn sops(root: &Path, scripts: &Path) -> git_compose_adapters::sops::SopsFiles {
+    git_compose_adapters::sops::SopsFiles::new(root, script(scripts, STUB_SOPS))
+}
+
+#[tokio::test]
+async fn decrypts_the_encrypted_files_of_a_service_directory() {
+    use git_compose_application::ports::SecretFiles;
+    let (root, scripts) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    encrypted(
+        root.path(),
+        "web/db.sops.env",
+        r#"{"DB_PASSWORD": "p@ss $x", "PORT": 5432}"#,
+    );
+    encrypted(root.path(), "web/app.sops.env", r#"{"API_KEY": "k"}"#);
+    encrypted(root.path(), "web/plain.env", r#"{"NOT": "read"}"#);
+    encrypted(root.path(), "other/x.sops.env", r#"{"OTHER": "no"}"#);
+    let variables = sops(root.path(), scripts.path())
+        .variables("web")
+        .await
+        .unwrap();
+    assert_eq!(
+        variables,
+        [
+            ("API_KEY".to_string(), "k".to_string()),
+            ("DB_PASSWORD".to_string(), "p@ss $x".to_string()),
+            ("PORT".to_string(), "5432".to_string()),
+        ]
+    );
+    // A directory without encrypted files never runs sops.
+    assert!(
+        sops(root.path(), scripts.path())
+            .variables("nothing")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn refuses_bad_names_duplicates_and_what_sops_refuses() {
+    use git_compose_application::error::Error;
+    use git_compose_application::ports::SecretFiles;
+    let scripts = tempfile::tempdir().unwrap();
+    let cases: [(&[(&str, &str)], &str); 4] = [
+        (
+            &[("web/a.sops.env", r#"{"1BAD": "x"}"#)],
+            "not a usable variable name",
+        ),
+        (
+            &[("web/a.sops.env", r#"{"GIT_COMPOSE_SECRET_0": "x"}"#)],
+            "not a usable variable name",
+        ),
+        (
+            &[
+                ("web/a.sops.env", r#"{"A": "1"}"#),
+                ("web/b.sops.env", r#"{"A": "2"}"#),
+            ],
+            "more than one",
+        ),
+        (&[("web/bad.sops.env", "{}")], "Failed to get the data key"),
+    ];
+    for (files, expected) in cases {
+        let root = tempfile::tempdir().unwrap();
+        for (file, json) in files {
+            encrypted(root.path(), file, json);
+        }
+        let error = sops(root.path(), scripts.path())
+            .variables("web")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Invalid(_)), "{error:?}");
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn sops_does_not_see_the_agents_settings_and_is_stopped_when_it_hangs() {
+    use git_compose_application::ports::SecretFiles;
+    let (root, scripts) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // Cargo sets this for the test process; sops must not get it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    encrypted(root.path(), "web/env.sops.env", "{}");
+    let variables = sops(root.path(), scripts.path())
+        .variables("web")
+        .await
+        .unwrap();
+    assert_eq!(variables, [("SEEN".to_string(), "none".to_string())]);
+
+    let hung = tempfile::tempdir().unwrap();
+    encrypted(hung.path(), "web/hang.sops.env", "{}");
+    let error = sops(hung.path(), scripts.path())
+        .with_timeout(std::time::Duration::from_millis(300))
+        .variables("web")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("took too long"), "{error}");
+}

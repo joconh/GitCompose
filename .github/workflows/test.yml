@@ -102,6 +102,12 @@ jobs:
           tags: gitcompose:scan
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The tools the agent runs must be in the image and start.
+      - name: Check the tools in the image
+        run: |
+          docker run --rm --entrypoint sops gitcompose:scan --version
+          docker run --rm --entrypoint bw gitcompose:scan --version
+          docker run --rm --entrypoint docker gitcompose:scan compose version
       # Known, fixable problems of the base image and the binaries inside it.
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
