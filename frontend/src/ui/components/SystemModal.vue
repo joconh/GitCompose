@@ -92,7 +92,7 @@ watch(() => props.isOpen, async (isOpen) => {
           </svg>
           System Maintenance
         </h2>
-        <button @click="$emit('close')" aria-label="Close" class="text-gray-400 hover:text-white">
+        <button @click="$emit('close')" aria-label="Dismiss" class="text-gray-400 hover:text-white">
           <svg class="w-6 h-6" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
           </svg>

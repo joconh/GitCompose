@@ -11,7 +11,7 @@ describe('SystemModal', () => {
     const dialog = wrapper.find('[role="dialog"]')
     expect(dialog.attributes('aria-modal')).toBe('true')
     expect(wrapper.find(`#${dialog.attributes('aria-labelledby')}`).text()).toContain('System Maintenance')
-    expect(wrapper.find('button[aria-label="Close"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="Dismiss"]').exists()).toBe(true)
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(wrapper.emitted('close')).toHaveLength(1)
