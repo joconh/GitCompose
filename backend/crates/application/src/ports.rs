@@ -322,6 +322,14 @@ pub trait SecretStore: Send + Sync {
     async fn item(&self, name: &str) -> Result<Option<VaultItem>>;
 }
 
+/// Values kept encrypted in Git, next to the compose file.
+#[async_trait]
+pub trait SecretFiles: Send + Sync {
+    /// The variables in the encrypted files of a service directory (relative
+    /// to the work tree). Empty if the directory has none.
+    async fn variables(&self, directory: &str) -> Result<Vec<(String, String)>>;
+}
+
 #[async_trait]
 pub trait Notifier: Send + Sync {
     /// Best effort: delivery problems must not fail the operation.

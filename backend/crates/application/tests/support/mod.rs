@@ -27,6 +27,8 @@ pub struct State {
     pub events: Vec<String>,
     /// Any operation whose event starts with one of these fails.
     pub failing: Vec<String>,
+    /// What the encrypted files of a directory hold.
+    pub encrypted: HashMap<String, Vec<(String, String)>>,
     pub cloned: bool,
     pub changed_files: Vec<String>,
     pub services: Vec<ServiceDefinition>,
@@ -509,6 +511,14 @@ impl SecretStore for World {
 }
 
 #[async_trait]
+impl SecretFiles for World {
+    async fn variables(&self, directory: &str) -> Result<Vec<(String, String)>> {
+        self.record(format!("decrypt {directory}"))?;
+        Ok(self.with(|s| s.encrypted.get(directory).cloned().unwrap_or_default()))
+    }
+}
+
+#[async_trait]
 impl Notifier for World {
     async fn success(&self, message: &str) {
         let _ = self.record(format!("notify ok: {message}"));
@@ -617,6 +627,7 @@ impl World {
             catalog: self.arc(),
             compose: self.arc(),
             secrets: self.arc(),
+            files: self.arc(),
             notifier: self.arc(),
             migrator,
             git: self.arc(),

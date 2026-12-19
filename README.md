@@ -7,7 +7,8 @@ changed and shows the result in a web dashboard.
 ## Features
 
 - **GitOps**: the repository is polled and changed services are redeployed.
-- **Secrets**: `<bw:ITEM:FIELD>` placeholders are filled in at deploy time.
+- **Secrets**: `<bw:ITEM:FIELD>` placeholders are filled in at deploy time from
+  Bitwarden or Vaultwarden, or keep them [encrypted in Git with SOPS and age](./docs/guides/secrets-in-git.md).
 - **Dashboard**: status, containers, live logs and CPU/memory, files, secret audit.
 - **PostgreSQL major upgrades and downgrades**: dump and restore into a new
   server, keeping the old data directory as a backup. See the
@@ -34,6 +35,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Roadmap](./ROADMAP.md)
 - [Quickstart](./docs/guides/quickstart.md)
 - [Adding a service](./docs/guides/adding-service.md)
+- [Secrets in Git with SOPS](./docs/guides/secrets-in-git.md)
 - [Custom actions](./docs/guides/custom-actions.md)
 - [Database migrations](./docs/guides/database-migrations.md)
 - [Reverse proxy](./docs/guides/reverse-proxy.md)
