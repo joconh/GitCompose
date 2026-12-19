@@ -22,7 +22,7 @@ From 1.3.x. Read this before pulling the new image.
 - A container that exited with code 0 (a job) is not drift, so self-heal does
   not run it again.
 - A system prune waits for running deploys.
-- Compose, `bw` and Git calls have timeouts (see the quickstart).
+- Compose (30 minutes for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 minutes per call) and Git (10 minutes) have timeouts.
 
 ## New
 
