@@ -108,4 +108,5 @@ jobs:
           image-ref: gitcompose:scan
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          trivyignores: .trivyignore
           exit-code: 1

@@ -1,0 +1,12 @@
+# Go standard library and golang.org/x/net inside the pinned Docker Compose
+# binary (v5.8.1, the latest release). The agent runs Compose only as a client
+# against the local Docker socket; these are server-side or untrusted-input
+# parsing issues it never reaches. Remove when Compose ships a build with
+# Go 1.27.5 and a newer x/net, and bump COMPOSE_VERSION in the Dockerfile.
+CVE-2026-78661
+CVE-2026-97044
+CVE-2026-97047
+CVE-2026-97048
+CVE-2026-97049
+CVE-2026-97050
+CVE-2026-97053
