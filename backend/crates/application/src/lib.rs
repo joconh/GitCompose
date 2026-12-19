@@ -33,9 +33,14 @@ pub use sync::{SyncStatus, Synchronizer};
 
 use ports::{ServiceCatalog, ServiceDefinition};
 
-/// Compose names a project after its directory, lowercased.
+/// Compose names a project after its directory: lowercased, and anything but
+/// letters, digits, `-` and `_` dropped (`my.app` is `myapp`).
 fn project_name(service: &str) -> String {
-    service.to_lowercase()
+    service
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+        .collect()
 }
 
 async fn find_service(
@@ -48,4 +53,16 @@ async fn find_service(
         .into_iter()
         .find(|s| s.name == name)
         .ok_or_else(|| error::Error::NotFound(format!("Service {name}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_name;
+
+    #[test]
+    fn names_a_project_as_compose_does() {
+        assert_eq!(project_name("Web"), "web");
+        assert_eq!(project_name("my.app v2"), "myappv2");
+        assert_eq!(project_name("db-1_x"), "db-1_x");
+    }
 }

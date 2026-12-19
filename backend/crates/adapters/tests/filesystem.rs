@@ -258,3 +258,21 @@ async fn reports_local_files_the_compose_file_needs_and_are_missing() {
         .unwrap();
     assert_eq!(missing, ["../shared", "./data", ".env"]);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_directory_is_an_error_not_a_missing_service() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "web/docker-compose.yml", "services: {}");
+    write(dir.path(), "db/docker-compose.yml", "services: {}");
+    let locked = dir.path().join("db");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads anything; then there is nothing to check.
+    let readable = fs::read_dir(&locked).is_ok();
+    let result = FileCatalog::new(dir.path()).list().await;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if !readable {
+        assert!(result.is_err(), "{result:?}");
+    }
+}
