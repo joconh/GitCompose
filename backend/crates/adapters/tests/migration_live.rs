@@ -157,6 +157,7 @@ async fn migrates_a_real_postgres_up_and_down_without_losing_data() {
             work_dir: root.clone(),
             ssh_key: None,
             known_hosts: None,
+            ..GitConfig::default()
         })),
         history: store.clone(),
         deployed: store.clone(),

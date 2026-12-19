@@ -14,6 +14,9 @@ pub struct Config {
     pub poll_interval: Duration,
     pub ssh_key: Option<String>,
     pub known_hosts: Option<String>,
+    /// Access token for an `https://` repository.
+    pub git_token: Option<String>,
+    pub git_user: Option<String>,
     pub bitwarden: BitwardenConfig,
     pub telegram_token: Option<String>,
     pub telegram_chat: Option<String>,
@@ -56,6 +59,8 @@ impl Config {
             poll_interval: Duration::from_secs(number("POLL_INTERVAL", 300)?),
             ssh_key: get("SSH_PRIVATE_KEY"),
             known_hosts: get("SSH_KNOWN_HOSTS"),
+            git_token: get("GIT_TOKEN"),
+            git_user: get("GIT_USERNAME"),
             bitwarden: BitwardenConfig {
                 server: get("BW_HOST"),
                 client_id: get("BW_CLIENTID"),
@@ -109,6 +114,19 @@ mod tests {
     fn needs_an_admin_token() {
         assert!(read(&[]).err().unwrap().contains("ADMIN_TOKEN"));
         assert!(read(&[("ADMIN_TOKEN", "  ")]).is_err());
+    }
+
+    #[test]
+    fn reads_an_https_token_for_git() {
+        let config = read(&[
+            ("ADMIN_TOKEN", TOKEN),
+            ("GIT_TOKEN", "ghp_x"),
+            ("GIT_USERNAME", "oauth2"),
+        ])
+        .unwrap();
+        assert_eq!(config.git_token.as_deref(), Some("ghp_x"));
+        assert_eq!(config.git_user.as_deref(), Some("oauth2"));
+        assert_eq!(read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().git_token, None);
     }
 
     #[test]

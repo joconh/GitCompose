@@ -60,6 +60,8 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         work_dir: config.work_dir.clone(),
         ssh_key: config.ssh_key,
         known_hosts: config.known_hosts,
+        https_token: config.git_token,
+        https_user: config.git_user,
     }));
 
     let migrator = Migrator::new(MigrationDeps {
