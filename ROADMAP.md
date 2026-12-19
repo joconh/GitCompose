@@ -76,6 +76,7 @@ Needed before the sync status can be trusted.
 - [x] The poll loop is restarted if it panics
 - [x] `GIT_TOKEN` for `https://` repositories
 - [x] `GIT_FOLLOW_FORCE_PUSHES` to recover from a force push
+- [x] `git-compose-server backup <file>` copies `state.db` safely while the agent runs
 - [x] Prometheus metrics at `/api/v1/metrics` (`METRICS_TOKEN`)
 - [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 

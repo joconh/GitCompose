@@ -107,6 +107,36 @@ impl SqliteStore {
         })
     }
 
+    /// Writes a consistent copy of the database at `from` to the new file `to`,
+    /// while the agent may be using it. `to` must not exist. The copy is a
+    /// single file (no `-wal`), readable only by its owner.
+    pub fn backup(from: &Path, to: &Path) -> Result<()> {
+        use rusqlite::OpenFlags;
+        if to.exists() {
+            return Err(Error::Invalid(format!("{} already exists", to.display())));
+        }
+        if !from.exists() {
+            return Err(Error::NotFound(format!("the database {}", from.display())));
+        }
+        let source = Connection::open_with_flags(from, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(external)?;
+        source
+            .busy_timeout(Duration::from_secs(30))
+            .map_err(external)?;
+        let target = to
+            .to_str()
+            .ok_or_else(|| Error::Invalid("The path is not valid UTF-8".into()))?;
+        source
+            .execute("VACUUM INTO ?1", [target])
+            .map_err(external)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(to, fs::Permissions::from_mode(0o600)).map_err(external)?;
+        }
+        Ok(())
+    }
+
     async fn with<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,

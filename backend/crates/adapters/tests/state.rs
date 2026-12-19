@@ -88,3 +88,26 @@ async fn keeps_the_runs_of_actions_newest_first_and_trims_them() {
     assert_eq!(recent[0].output, "boom");
     assert_eq!(ActionLog::recent(&store, "web", 10).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_backup_taken_while_the_store_is_open_holds_its_data() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let copy = dir.path().join("copy.db");
+    let store = SqliteStore::open(&path, 50).unwrap();
+    store.mark("abc").await.unwrap();
+
+    // The store is still open, so recent writes may sit in the -wal file.
+    SqliteStore::backup(&path, &copy).unwrap();
+    assert_eq!(
+        std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let restored = SqliteStore::open(&copy, 50).unwrap();
+    assert!(restored.stopped().await.unwrap().contains("abc"));
+
+    // It never overwrites, and a missing database is reported.
+    assert!(SqliteStore::backup(&path, &copy).is_err());
+    assert!(SqliteStore::backup(&dir.path().join("none.db"), &dir.path().join("x.db")).is_err());
+}
