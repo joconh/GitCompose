@@ -505,6 +505,59 @@ async fn completes_the_closing_handshake_when_the_client_leaves() {
 }
 
 #[tokio::test]
+async fn signing_out_ends_the_streams_that_session_opened() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let world = World::default();
+    world.with(|s| s.follow_logs = true);
+    let app = app(&world);
+    let cookie = login(&app).await;
+    let other = login(&app).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn({
+        let app = app.clone();
+        async move { axum::serve(listener, app).await.unwrap() }
+    });
+    let open = |cookie: String| async move {
+        let mut request = format!("ws://{address}/api/v1/containers/abc/logs")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("cookie", cookie.parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        socket.next().await.unwrap().unwrap();
+        socket
+    };
+    let mut mine = open(cookie.clone()).await;
+    let mut theirs = open(other).await;
+
+    let (status, _) = send(
+        &app,
+        request(Method::DELETE, "/api/v1/session", Some(&cookie), None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The stream of the session that signed out ends; the other keeps going.
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(message) = mine.next().await {
+            if message.is_err() {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the stream outlived its session");
+    let still_open = tokio::time::timeout(Duration::from_millis(1500), theirs.next()).await;
+    assert!(
+        !matches!(still_open, Ok(None) | Ok(Some(Err(_)))),
+        "{still_open:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_deploy_during_shutdown_is_unavailable() {
     let world = World::default();
     world.add_service("web", "x");

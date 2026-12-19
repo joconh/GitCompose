@@ -87,13 +87,14 @@ Needed before the sync status can be trusted.
 - [x] A deploy a sync owes is written down before it runs, so a crash or a shutdown in between no longer loses it: it is retried at the next start
 - [x] A migration stops every running container of the project, not only those labelled `gitcompose.depends_on`, so a worker cannot write between the dump and the swap
 - [x] System prune waits for running deploys and migrations, and holds back new ones until it is done
+- [x] Signing out, or a session expiring, closes the log and stats streams it opened (checked every second)
 
 ## Later
 
 - Run as a non-root user (needs a convention for the Docker socket group and the
   `/root/.ssh` mount)
 - Scheduled PostgreSQL backups with retention and restore
-- Security: SSH host keys verified by default, closing open log streams on logout
+- Security: SSH host keys verified by default
 
 ## Not planned
 

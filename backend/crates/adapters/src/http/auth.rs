@@ -24,6 +24,9 @@ pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 /// Signing in again from a new browser closes the oldest session beyond this.
 const MAX_SESSIONS: usize = 50;
 
+/// How often an open stream checks that its session is still valid.
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+
 pub struct AuthConfig {
     pub admin_token: String,
     /// Set when served over HTTPS.
@@ -102,6 +105,14 @@ impl Sessions {
         }
     }
 
+    /// Resolves once the session has been closed, has expired or was evicted.
+    /// Open WebSockets wait on this, so signing out ends them.
+    pub async fn closed(&self, id: &str) {
+        while self.is_open(id) {
+            tokio::time::sleep(WATCH_EVERY).await;
+        }
+    }
+
     fn cookie(&self, value: &str, max_age: u64) -> String {
         let secure = if self.config.secure_cookie {
             "; Secure"
@@ -112,7 +123,7 @@ impl Sessions {
     }
 }
 
-fn session_id(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn session_id(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
         .iter()
