@@ -102,7 +102,7 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+        run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
 
   # The version tag is pushed first, then the git tag and release, and only
   # then `latest`: a failure in between never leaves `latest` pointing at a
@@ -142,4 +142,4 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           VERSION: ${{ inputs.version }}
-        run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:${VERSION}"
+        run: docker buildx imagetools create --tag "${IMAGE,,}:latest" "${IMAGE,,}:${VERSION}"
