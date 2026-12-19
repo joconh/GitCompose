@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use git_compose_adapters::bitwarden::BitwardenConfig;
-use git_compose_adapters::http::MIN_SECRET;
+use git_compose_adapters::http::{MIN_METRICS_TOKEN, MIN_SECRET};
 
 pub struct Config {
     pub repo_url: Option<String>,
@@ -25,6 +25,8 @@ pub struct Config {
     pub admin_token: String,
     /// Turns on the push webhook; it is off without one.
     pub webhook_secret: Option<String>,
+    /// Turns on `/api/v1/metrics`; it is off without one.
+    pub metrics_token: Option<String>,
     pub secure_cookie: bool,
     pub port: u16,
     pub static_dir: PathBuf,
@@ -49,6 +51,14 @@ impl Config {
         {
             return Err(format!(
                 "WEBHOOK_SECRET must have at least {MIN_SECRET} characters. Try: openssl rand -hex 32"
+            ));
+        }
+        let metrics_token = get("METRICS_TOKEN");
+        if let Some(token) = &metrics_token
+            && token.len() < MIN_METRICS_TOKEN
+        {
+            return Err(format!(
+                "METRICS_TOKEN must have at least {MIN_METRICS_TOKEN} characters. Try: openssl rand -hex 32"
             ));
         }
         let work_dir = get("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from);
@@ -78,6 +88,7 @@ impl Config {
             telegram_chat: get("TELEGRAM_CHAT_ID"),
             admin_token: admin_token(get("ADMIN_TOKEN"))?,
             webhook_secret,
+            metrics_token,
             secure_cookie: flag("COOKIE_SECURE"),
             port: u16::try_from(number("PORT", 8000)?).map_err(|_| "PORT must be below 65536")?,
             static_dir: get("STATIC_DIR").map_or_else(|| "static".into(), PathBuf::from),
@@ -130,6 +141,14 @@ mod tests {
         assert_eq!(config.git_token.as_deref(), Some("ghp_x"));
         assert_eq!(config.git_user.as_deref(), Some("oauth2"));
         assert_eq!(read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().git_token, None);
+    }
+
+    #[test]
+    fn metrics_are_off_without_a_token_and_need_a_long_one() {
+        assert_eq!(read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().metrics_token, None);
+        let on = read(&[("ADMIN_TOKEN", TOKEN), ("METRICS_TOKEN", TOKEN)]).unwrap();
+        assert_eq!(on.metrics_token.as_deref(), Some(TOKEN));
+        assert!(read(&[("ADMIN_TOKEN", TOKEN), ("METRICS_TOKEN", "short")]).is_err());
     }
 
     #[test]

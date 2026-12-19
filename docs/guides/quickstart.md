@@ -40,6 +40,7 @@ TELEGRAM_CHAT_ID=
 | `SSH_PRIVATE_KEY` | none | Key contents, instead of mounting `/root/.ssh/id_rsa` |
 | `GIT_TOKEN` | none | Access token for an `https://` repository (read access is enough). Without it the container's Git credential helpers are used |
 | `GIT_FOLLOW_FORCE_PUSHES` | `false` | When someone force-pushes the branch, reset the clone to it instead of stopping with "diverged". Services whose files differ are redeployed. Edits to tracked files in the work directory are lost |
+| `METRICS_TOKEN` | none | Turns on `GET /api/v1/metrics` for Prometheus (at least 16 characters); send it as a bearer token. Without it the endpoint does not exist |
 | `GIT_USERNAME` | `x-access-token` | User name sent with the token. GitHub, GitLab and Gitea accept any non-empty one |
 | `SSH_KNOWN_HOSTS` | none | `known_hosts` lines; without them host keys are **not verified** |
 | `BW_HOST` | none | Vault URL |

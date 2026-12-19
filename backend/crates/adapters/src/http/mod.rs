@@ -4,6 +4,7 @@ mod auth;
 mod dto;
 mod error;
 mod handlers;
+mod metrics;
 mod streams;
 mod webhook;
 
@@ -23,6 +24,9 @@ use utoipa::OpenApi;
 pub use auth::{AuthConfig, SESSION_TTL};
 pub use webhook::{MIN_SECRET, sign};
 
+/// Shortest `METRICS_TOKEN` accepted.
+pub const MIN_METRICS_TOKEN: usize = MIN_SECRET;
+
 #[derive(Clone)]
 pub struct ApiState {
     sync: Arc<Synchronizer>,
@@ -39,6 +43,7 @@ pub struct ApiState {
     system: Arc<dyn SystemMaintenance>,
     sessions: Arc<auth::Sessions>,
     webhook: Option<Arc<webhook::Webhook>>,
+    metrics: Option<Arc<metrics::Metrics>>,
 }
 
 impl ApiState {
@@ -73,7 +78,14 @@ impl ApiState {
             system,
             sessions: Arc::new(auth::Sessions::new(auth)),
             webhook: None,
+            metrics: None,
         }
+    }
+
+    /// Serves Prometheus metrics at `GET /api/v1/metrics` for this bearer token.
+    pub fn with_metrics(mut self, token: &str) -> Self {
+        self.metrics = Some(Arc::new(metrics::Metrics::new(token)));
+        self
     }
 
     /// Accepts signed push webhooks at `POST /api/v1/webhook`.
@@ -132,6 +144,9 @@ pub fn router(state: ApiState) -> Router {
             post(webhook::receive).layer(DefaultBodyLimit::max(webhook::MAX_BODY)),
         );
     }
+    if state.metrics.is_some() {
+        api = api.route("/v1/metrics", get(metrics::scrape));
+    }
     let api = api
         .nest("/v1", protected)
         .fallback(error::unknown_route)
@@ -150,6 +165,7 @@ pub fn router(state: ApiState) -> Router {
         auth::logout,
         handlers::health,
         webhook::receive,
+        metrics::scrape,
         handlers::status,
         handlers::sync,
         handlers::services,

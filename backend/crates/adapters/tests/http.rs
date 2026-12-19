@@ -534,6 +534,100 @@ fn describes_itself() {
     }
 }
 
+mod metrics {
+    use super::*;
+
+    const METRICS_TOKEN: &str = "metrics-token-0123456789";
+
+    fn with_metrics(world: &World) -> Router {
+        let state = ApiState::new(
+            Arc::new(world.synchronizer()),
+            world.deployer(),
+            Arc::new(world.inspector()),
+            Arc::new(world.statuses_for(world.deployer())),
+            Arc::new(world.deploy_log()),
+            Arc::new(world.backups()),
+            Arc::new(world.rollbacks()),
+            Arc::new(world.image_updates()),
+            Arc::new(world.operator()),
+            Arc::new(world.actions()),
+            world.arc(),
+            world.arc(),
+            AuthConfig {
+                admin_token: TOKEN.into(),
+                secure_cookie: false,
+                failure_delay: Duration::ZERO,
+                session_ttl: Duration::from_secs(3600),
+            },
+        );
+        router(state.with_metrics(METRICS_TOKEN))
+    }
+
+    async fn scrape(app: &Router, authorization: Option<&str>) -> (StatusCode, String) {
+        let mut builder = Request::builder().uri("/api/v1/metrics");
+        if let Some(value) = authorization {
+            builder = builder.header(header::AUTHORIZATION, value);
+        }
+        let response = app
+            .clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn needs_its_own_token_and_exists_only_when_one_is_set() {
+        let world = World::default();
+        let app = with_metrics(&world);
+        for authorization in [None, Some("Bearer nope"), Some(METRICS_TOKEN)] {
+            assert_eq!(
+                scrape(&app, authorization).await.0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        // A session is not enough, and the admin token is not the metrics token.
+        let bearer = format!("Bearer {TOKEN}");
+        assert_eq!(
+            scrape(&app, Some(&bearer)).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let without = super::app(&world);
+        let cookie = login(&without).await;
+        assert_eq!(
+            get(&without, &cookie, "/api/v1/metrics").await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn describes_the_agent_and_each_service_in_prometheus_text() {
+        let world = World::default();
+        world.add_service("we\"b", "services: {}");
+        let app = with_metrics(&world);
+        let bearer = format!("Bearer {METRICS_TOKEN}");
+        let (status, text) = scrape(&app, Some(&bearer)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(text.contains("# TYPE gitcompose_info gauge"), "{text}");
+        assert!(text.contains(&format!(
+            "gitcompose_info{{version=\"{}\"}} 1",
+            env!("CARGO_PKG_VERSION")
+        )));
+        assert!(text.contains("gitcompose_services_error 0"));
+        assert!(text.contains("gitcompose_services{state=\"synced\"}"));
+        // Every state is listed for a service, one of them set, and the quote is escaped.
+        assert_eq!(
+            text.matches("gitcompose_service_sync_state{service=\"we\\\"b\"")
+                .count(),
+            5
+        );
+        assert!(text.contains("gitcompose_service_paused{service=\"we\\\"b\"} 0"));
+    }
+}
+
 mod webhook {
     use super::*;
     use git_compose_adapters::http::sign;
