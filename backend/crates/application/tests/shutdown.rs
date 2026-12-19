@@ -135,3 +135,40 @@ async fn a_deploy_that_succeeds_leaves_nothing_owed_and_is_not_shown_as_failed()
         git_compose_domain::service::SyncState::Failed
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn maintenance_waits_for_a_deploy_and_holds_back_the_next_one() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.up_takes = Duration::from_secs(5));
+    let deployer = world.deployer();
+    let first = tokio::spawn({
+        let deployer = Arc::clone(&deployer);
+        async move { deployer.deploy("web").await }
+    });
+    until(&world, |w| w.with(|s| s.uploaded.len() == 1)).await;
+
+    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let maintenance = tokio::spawn({
+        let (deployer, order) = (Arc::clone(&deployer), Arc::clone(&order));
+        async move {
+            deployer
+                .exclusive(async { order.lock().unwrap().push("prune") })
+                .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let second = tokio::spawn({
+        let (deployer, order) = (Arc::clone(&deployer), Arc::clone(&order));
+        async move {
+            let result = deployer.deploy("web").await;
+            order.lock().unwrap().push("second deploy");
+            result
+        }
+    });
+
+    first.await.unwrap().unwrap();
+    maintenance.await.unwrap();
+    second.await.unwrap().unwrap();
+    assert_eq!(*order.lock().unwrap(), ["prune", "second deploy"]);
+}

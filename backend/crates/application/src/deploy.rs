@@ -37,6 +37,8 @@ pub struct Deployer {
     closing: AtomicBool,
     /// Read-held by every deploy; writing therefore waits for all of them.
     active: tokio::sync::RwLock<()>,
+    /// Read-held by every deploy; whole-host maintenance writes it.
+    maintenance: tokio::sync::RwLock<()>,
 }
 
 impl Deployer {
@@ -46,7 +48,15 @@ impl Deployer {
             locks: Mutex::default(),
             closing: AtomicBool::new(false),
             active: tokio::sync::RwLock::default(),
+            maintenance: tokio::sync::RwLock::default(),
         }
+    }
+
+    /// Runs `work` while no deploy runs, and no deploy starts: a system prune
+    /// would remove the images and networks a deploy is about to use.
+    pub async fn exclusive<T>(&self, work: impl std::future::Future<Output = T>) -> T {
+        let _alone = self.maintenance.write().await;
+        work.await
     }
 
     /// Stops accepting deploys and waits for the running ones, so that no
@@ -119,6 +129,7 @@ impl Deployer {
             .clone();
         // Fails once `shutdown` is waiting for the write half.
         let active = self.active.try_read();
+        let _maintenance = self.maintenance.read().await;
         let _guard = lock.lock().await;
         // Checked after queueing: shutdown may have begun in the meantime.
         if active.is_err() || self.closing.load(Ordering::SeqCst) {
