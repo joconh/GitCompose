@@ -67,6 +67,18 @@ impl Rollbacks {
             compose_path: format!("{dest}/{file}"),
             ..service
         };
+        // Only Git-tracked files are exported. A service that mounts a
+        // directory or reads a file Git does not have would run empty.
+        let missing = self
+            .catalog
+            .missing_local_files(&snapshot.compose_path)
+            .await?;
+        if !missing.is_empty() {
+            return Err(Error::Invalid(format!(
+                "{name} cannot be rolled back: it uses {} from its directory, which Git does not have at that commit",
+                missing.join(", ")
+            )));
+        }
         self.pauses
             .pause(&Pause {
                 service: name.into(),

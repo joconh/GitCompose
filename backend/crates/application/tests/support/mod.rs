@@ -55,6 +55,8 @@ pub struct State {
     pub deployed: HashMap<String, DeployedCompose>,
     /// What `options_in` gives for a compose file, by its content.
     pub content_options: HashMap<String, ServiceOptions>,
+    /// What `missing_local_files` reports.
+    pub missing_local: Vec<String>,
     /// What `changed_between` returns.
     pub changed_since: Vec<String>,
     pub restore_output: ExecOutput,
@@ -232,6 +234,9 @@ impl ServiceCatalog for World {
                 .cloned()
                 .unwrap_or_default()
         }))
+    }
+    async fn missing_local_files(&self, _: &str) -> Result<Vec<String>> {
+        Ok(self.with(|s| s.missing_local.clone()))
     }
     async fn options_in(&self, compose: &str) -> Result<ServiceOptions> {
         Ok(self.with(|s| s.content_options.get(compose).cloned().unwrap_or_default()))

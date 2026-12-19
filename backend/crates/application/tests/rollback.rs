@@ -175,3 +175,16 @@ async fn a_sync_deploy_that_queued_before_the_pause_does_not_run_after_it() {
     // Someone asking for it by hand still can.
     deployer.deploy_as("web", Trigger::Manual).await.unwrap();
 }
+
+#[tokio::test]
+async fn refuses_when_the_service_needs_files_git_does_not_have() {
+    let world = world();
+    world.with(|s| s.missing_local = vec!["./data".into(), ".env".into()]);
+    let result = world.rollbacks().rollback("web", "c1").await;
+    let Err(Error::Invalid(message)) = result else {
+        panic!("{result:?}")
+    };
+    assert!(message.contains("./data, .env"), "{message}");
+    assert!(paused(&world).is_none(), "nothing was changed");
+    assert!(!world.happened("up web"));
+}

@@ -240,3 +240,21 @@ async fn a_linked_manifest_is_not_followed() {
     let service = catalog.list().await.unwrap().remove(0);
     assert!(catalog.read_actions(&service).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn reports_local_files_the_compose_file_needs_and_are_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "web/docker-compose.yml",
+        "services:\n  a:\n    image: x\n    env_file:\n      - .env\n      - {path: opt.env, required: false}\n    volumes:\n      - ./data:/data\n      - ./conf/app.conf:/etc/app.conf:ro\n      - named:/n\n      - /abs:/abs\n      - ${DIR}/x:/x\n      - {type: bind, source: ../shared, target: /s}\n",
+    );
+    write(dir.path(), "web/conf/app.conf", "x");
+    let catalog = FileCatalog::new(dir.path());
+    let service = catalog.list().await.unwrap().remove(0);
+    let missing = catalog
+        .missing_local_files(&service.compose_path)
+        .await
+        .unwrap();
+    assert_eq!(missing, ["../shared", "./data", ".env"]);
+}
