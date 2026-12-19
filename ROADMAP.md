@@ -84,6 +84,7 @@ Needed before the sync status can be trusted.
 - [x] Project names follow Compose (`my.app` is `myapp`), and a directory that fails to read stops sync and prune instead of looking like a deleted service
 - [x] A one-shot container that exited cleanly is not drift, and the configuration hashes are read again after a deploy
 - [x] A deploy a sync owes is written down before it runs, so a crash or a shutdown in between no longer loses it: it is retried at the next start
+- [x] A migration stops every running container of the project, not only those labelled `gitcompose.depends_on`, so a worker cannot write between the dump and the swap
 
 ## Later
 

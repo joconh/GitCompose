@@ -341,11 +341,32 @@ impl Migrator {
     async fn migrate(&self, plan: &MigrationPlan) -> Result<()> {
         // Before anything is stopped.
         self.ensure_room(plan).await?;
-        let dependents = self
+        let mut dependents = self
             .deps
             .containers
             .running_with_label(LABEL_DEPENDS_ON, &plan.blue.name)
             .await?;
+        // Anything else of the project may write too, without declaring it:
+        // what it writes between the dump and the swap would be lost.
+        let project = plan
+            .blue
+            .labels
+            .get("com.docker.compose.project")
+            .cloned()
+            .unwrap_or_default();
+        let others = if project.is_empty() {
+            Vec::new()
+        } else {
+            self.deps.containers.in_project(&project).await?
+        };
+        for other in others {
+            if other.snapshot.state == "running"
+                && other.id != plan.blue.id
+                && !dependents.iter().any(|d| d.id == other.id)
+            {
+                dependents.push(other);
+            }
+        }
 
         let result = self
             .migrate_with_dependents_stopped(plan, &dependents)

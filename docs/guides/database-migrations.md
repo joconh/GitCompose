@@ -38,7 +38,9 @@ services:
 
 ## What happens
 
-1. Running containers labelled `gitcompose.depends_on` are stopped.
+1. Running containers labelled `gitcompose.depends_on` are stopped, and so is every
+   other running container of the same Compose project (a worker without the label
+   would otherwise write after the dump and lose that data).
 2. A temporary server of the new version starts on an empty directory.
 3. `pg_dumpall` from the old server is restored into it.
 4. The old server stops. Its directory is renamed to
@@ -51,7 +53,10 @@ deploy is aborted and you are notified.
 ## Limits
 
 - **There is downtime** for dependents and for the database.
-- Writes made during the dump by clients **without** `gitcompose.depends_on` are lost.
+- Writes made between the dump and the swap by clients **outside the project**
+  (another stack, a tool on your laptop) are lost, because the agent does not
+  know about them. Stop them first, or label their containers with
+  `gitcompose.depends_on`.
 - You need free disk space for a second copy.
 - Extensions must exist in the new image.
 - Only the `postgres` driver exists.

@@ -301,3 +301,38 @@ async fn too_little_disk_space_stops_the_migration_before_anything_is_touched() 
         world.happened("notify error: ❌ Migration failed. Deploy aborted.\nNot enough disk space")
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn stops_every_running_container_of_the_project_not_only_those_that_declare_it() {
+    let world = database();
+    // A worker that writes to the database without `depends_on`, one that is
+    // already stopped, and a container of another project.
+    world.with(|s| {
+        s.containers.push(container("worker", "db", "running"));
+        s.containers.push(container("cron", "db", "exited"));
+        s.containers
+            .push(container("elsewhere", "other", "running"));
+    });
+    world.deployer().deploy("db").await.unwrap();
+
+    assert!(world.happened("Stop worker"));
+    assert!(world.happened("Start worker"));
+    assert!(!world.happened("Stop cron"));
+    assert!(!world.happened("Start cron"));
+    assert!(!world.happened("Stop elsewhere"));
+    let stop = world.position("Stop worker");
+    assert!(stop < world.position("pipe pg"), "stopped before the dump");
+    assert!(world.position("Start worker") > world.position(PROMOTE));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_project_comes_back_when_the_migration_fails() {
+    let world = database();
+    world.with(|s| {
+        s.containers.push(container("worker", "db", "running"));
+        s.failing.push("pipe pg".into());
+    });
+    assert!(world.deployer().deploy("db").await.is_err());
+    assert!(world.happened("Start worker"));
+    assert!(world.happened("Start api"));
+}
