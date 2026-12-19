@@ -7,16 +7,28 @@ use futures::stream::BoxStream;
 use futures::{Stream, StreamExt};
 use git_compose_application::error::Result;
 
+use axum::http::HeaderMap;
+
 use super::ApiState;
+use super::auth::session_id;
 use super::dto::StatsDto;
 
 const UNAVAILABLE: &str = "Error: Could not connect to container logs.\r\n";
 
 /// Forwards `messages` until they end or the client leaves. The receive half
 /// is watched so that a quiet stream is not kept open for nobody.
-async fn forward(mut socket: WebSocket, mut messages: impl Stream<Item = String> + Unpin) {
+///
+/// It also ends, with a close message, when `ended` resolves: the session that
+/// opened the stream was signed out or expired.
+async fn forward(
+    mut socket: WebSocket,
+    mut messages: impl Stream<Item = String> + Unpin,
+    ended: impl std::future::Future<Output = ()>,
+) {
+    tokio::pin!(ended);
     loop {
         tokio::select! {
+            () = &mut ended => break,
             next = messages.next() => match next {
                 Some(text) => {
                     if socket.send(Message::Text(text.into())).await.is_err() {
@@ -53,17 +65,30 @@ fn until_error<T: Send + 'static>(
         .boxed()
 }
 
+/// The session of the request, to watch it for as long as the stream lasts.
+fn session_of(headers: &HeaderMap) -> String {
+    session_id(headers).unwrap_or_default().to_string()
+}
+
 pub async fn logs(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    let session = session_of(&headers);
     upgrade.on_upgrade(move |socket| async move {
+        let ended = state.sessions.closed(&session);
         match state.streams.logs(&id).await {
-            Ok(stream) => forward(socket, until_error(stream)).await,
+            Ok(stream) => forward(socket, until_error(stream), ended).await,
             Err(error) => {
                 tracing::warn!(%error, container = %id, "no log stream");
-                forward(socket, futures::stream::iter([UNAVAILABLE.to_string()])).await;
+                forward(
+                    socket,
+                    futures::stream::iter([UNAVAILABLE.to_string()]),
+                    ended,
+                )
+                .await;
             }
         }
     })
@@ -72,19 +97,22 @@ pub async fn logs(
 pub async fn stats(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    let session = session_of(&headers);
     upgrade.on_upgrade(move |socket| async move {
+        let ended = state.sessions.closed(&session);
         match state.streams.stats(&id).await {
             Ok(stream) => {
                 let messages = until_error(stream).filter_map(|s| {
                     std::future::ready(serde_json::to_string(&StatsDto::from(s)).ok())
                 });
-                forward(socket, messages).await;
+                forward(socket, messages, ended).await;
             }
             Err(error) => {
                 tracing::warn!(%error, container = %id, "no stats stream");
-                forward(socket, futures::stream::empty()).await;
+                forward(socket, futures::stream::empty(), ended).await;
             }
         }
     })
