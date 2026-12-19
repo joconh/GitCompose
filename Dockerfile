@@ -19,7 +19,8 @@ RUN cargo build --release --locked -p git-compose-server
 # Stage 3: runtime
 FROM debian:trixie-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `upgrade` picks up security fixes published after the base image was built.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     unzip \
