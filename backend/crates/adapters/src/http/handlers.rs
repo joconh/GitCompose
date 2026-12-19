@@ -229,6 +229,14 @@ pub async fn prune(
     request: Option<Json<PruneRequest>>,
 ) -> Response<PruneDto> {
     let include_volumes = request.map(|Json(r)| r.include_volumes).unwrap_or_default();
-    let report = detached(async move { state.system.prune(include_volumes).await }).await?;
+    // Not while a deploy runs, and no deploy starts meanwhile.
+    let report = detached(async move {
+        let system = state.system.clone();
+        state
+            .deployer
+            .exclusive(async move { system.prune(include_volumes).await })
+            .await
+    })
+    .await?;
     Ok(Json(report.into()))
 }

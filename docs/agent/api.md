@@ -48,7 +48,7 @@ curl -b jar http://localhost:8000/api/v1/services
 | `GET /containers/{id}/logs` | WebSocket: log text |
 | `GET /containers/{id}/stats` | WebSocket: `{cpu, memory, memory_limit}` |
 | `GET /system/usage` | Docker disk usage |
-| `POST /system/prune` | Prune; `{"include_volumes": true}` also deletes volumes |
+| `POST /system/prune` | Prune; waits for running deploys and holds new ones back meanwhile. `{"include_volumes": true}` also deletes volumes |
 
 State changes finish even if the client disconnects.
 
