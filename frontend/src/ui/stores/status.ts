@@ -20,11 +20,16 @@ export const useStatusStore = defineStore('status', () => {
   const syncStates = ref<Record<string, ServiceSync>>({})
   const imageUpdates = ref<Record<string, string[]>>({})
 
+  /** Since when the agent has not answered; the data shown is from before. */
+  const unreachableSince = ref<Date | null>(null)
+
   async function fetchStatus() {
     try {
       system.value = await gateway.getStatus()
+      unreachableSince.value = null
     } catch (error) {
       console.error(error)
+      unreachableSince.value ??= new Date()
     }
   }
   async function fetchServices() {
@@ -95,7 +100,7 @@ export const useStatusStore = defineStore('status', () => {
   }
 
   return {
-    system, services, syncing, syncStates, fetchStatus, fetchServices, fetchSyncStates, triggerSync, deploy,
+    system, services, syncing, unreachableSince, syncStates, fetchStatus, fetchServices, fetchSyncStates, triggerSync, deploy,
     imageUpdates, fetchImageUpdates,
     rollback, resume,
   }

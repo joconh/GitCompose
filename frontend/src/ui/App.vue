@@ -35,6 +35,14 @@ usePolling(() => {
         <div class="flex justify-end mb-2">
           <button class="text-xs text-gray-500 hover:text-white" @click="auth.logout">Log out</button>
         </div>
+        <div
+          v-if="statusStore.unreachableSince"
+          role="status"
+          class="mb-4 rounded border border-yellow-500/50 bg-yellow-900/20 px-4 py-2 text-sm text-yellow-300"
+        >
+          The agent is not answering. What you see is from
+          {{ statusStore.unreachableSince.toLocaleTimeString() }} or earlier.
+        </div>
         <RouterView />
       </template>
     </div>
