@@ -22,6 +22,12 @@ pub struct GitConfig {
     pub ssh_key: Option<String>,
     /// `known_hosts` lines. Without them SSH host keys are not verified.
     pub known_hosts: Option<String>,
+    /// An access token for `https://` repositories. Without it the Git
+    /// credential helpers of the container are asked.
+    pub https_token: Option<String>,
+    /// The user name sent with the token. Hosts differ in whether they look at
+    /// it; GitHub, GitLab and Gitea accept any non-empty one.
+    pub https_user: Option<String>,
 }
 
 /// Longest a clone or fetch may take.
@@ -61,6 +67,10 @@ fn credentials(
         return Cred::ssh_key_from_agent(user);
     }
     if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+        if let Some(token) = &config.https_token {
+            let name = config.https_user.as_deref().unwrap_or("x-access-token");
+            return Cred::userpass_plaintext(name, token);
+        }
         return Cred::credential_helper(&git2::Config::open_default()?, url, Some(user));
     }
     Cred::default()
@@ -372,5 +382,28 @@ impl GitRepository for LibGit {
         let (commit, directory, dest) =
             (commit.to_string(), directory.to_string(), dest.to_string());
         blocking(move || export_directory(&config, &commit, &directory, Path::new(&dest))).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_token(user: Option<&str>) -> GitConfig {
+        GitConfig {
+            https_token: Some("tok".into()),
+            https_user: user.map(String::from),
+            ..GitConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_token_answers_a_password_prompt() {
+        let url = "https://example.com/repo.git";
+        let allowed = CredentialType::USER_PASS_PLAINTEXT;
+        let cred = credentials(&with_token(None), url, None, allowed).unwrap();
+        assert!(cred.has_username());
+        assert_eq!(cred.credtype(), CredentialType::USER_PASS_PLAINTEXT.bits());
+        credentials(&with_token(Some("oauth2")), url, Some("git"), allowed).unwrap();
     }
 }

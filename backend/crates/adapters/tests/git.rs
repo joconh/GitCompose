@@ -56,6 +56,7 @@ fn fixture() -> Fixture {
         work_dir: root.path().join("work"),
         ssh_key: None,
         known_hosts: None,
+        ..GitConfig::default()
     });
     Fixture {
         root,
@@ -112,6 +113,7 @@ async fn cloning_without_a_url_is_an_error() {
         work_dir: dir.path().to_path_buf(),
         ssh_key: None,
         known_hosts: None,
+        ..GitConfig::default()
     });
     assert!(agent.ensure_cloned().await.is_err());
 }
@@ -127,6 +129,7 @@ async fn recovers_once_an_empty_repository_gets_its_first_commit() {
         work_dir: root.path().join("work"),
         ssh_key: None,
         known_hosts: None,
+        ..GitConfig::default()
     });
     let error = agent.ensure_cloned().await.unwrap_err();
     assert!(error.to_string().contains("no commits"), "{error}");
@@ -182,6 +185,7 @@ fn agent_in(root: &Path, url: &str, work: &Path) -> LibGit {
         work_dir: work.to_path_buf(),
         ssh_key: None,
         known_hosts: None,
+        ..GitConfig::default()
     })
 }
 

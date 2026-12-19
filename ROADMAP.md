@@ -74,11 +74,13 @@ Needed before the sync status can be trusted.
 - [x] Multi-arch image (amd64 and arm64) from the next release
 - [x] Actions pinned by commit, SBOM, provenance and keyless signing of releases, a vulnerability scan of the image on pull requests, `latest` moved only after the tag and release exist
 - [x] The poll loop is restarted if it panics
-- [ ] Run as a non-root user
+- [x] `GIT_TOKEN` for `https://` repositories
 - [x] Timeouts on Compose (30 min for `up`, 10 for `down` and hooks, 2 for `config`), `bw` (2 min per call) and Git (10 min)
 
 ## Later
 
+- Run as a non-root user (needs a convention for the Docker socket group and the
+  `/root/.ssh` mount)
 - Scheduled PostgreSQL backups with retention and restore
 - Security: SSH host keys verified by default, closing open log streams on logout
 

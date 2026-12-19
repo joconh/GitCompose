@@ -38,6 +38,8 @@ TELEGRAM_CHAT_ID=
 | `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, pending retries, rollback pauses, the record of containers you stopped on purpose, the last deployed files (for the diff) and action runs; services are then treated as new. To back it up, copy `state.db` together with `state.db-wal` and `state.db-shm`, or run `sqlite3 state.db .backup copy.db` |
 | `POLL_INTERVAL` | `300` | Seconds between checks |
 | `SSH_PRIVATE_KEY` | none | Key contents, instead of mounting `/root/.ssh/id_rsa` |
+| `GIT_TOKEN` | none | Access token for an `https://` repository (read access is enough). Without it the container's Git credential helpers are used |
+| `GIT_USERNAME` | `x-access-token` | User name sent with the token. GitHub, GitLab and Gitea accept any non-empty one |
 | `SSH_KNOWN_HOSTS` | none | `known_hosts` lines; without them host keys are **not verified** |
 | `BW_HOST` | none | Vault URL |
 | `BW_CLIENTID`, `BW_CLIENTSECRET`, `BW_PASSWORD` | none | Vault login |
