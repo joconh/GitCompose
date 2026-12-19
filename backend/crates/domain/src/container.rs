@@ -10,6 +10,8 @@ pub struct ContainerSnapshot {
     /// `healthy`, `unhealthy`, `starting`; `None` without a health check.
     pub health: Option<String>,
     pub started_at: Option<String>,
+    /// Of a container that has exited.
+    pub exit_code: Option<i64>,
 }
 
 pub fn display_status(snapshot: &ContainerSnapshot) -> &str {

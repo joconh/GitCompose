@@ -118,7 +118,9 @@ services:
 
 - It runs after each sync, so within one poll interval.
 - It repairs what no longer matches Git: a changed or removed container, or one
-  that stopped by itself. A change to a secret in the vault counts too, because
+  that stopped by itself. A container that exited with code 0 with the
+  configuration Git asks for (a migration or seed job) counts as done, not
+  drifted; one that exited with an error does not. A change to a secret in the vault counts too, because
   it changes what Compose would deploy.
 - A container you stop from the dashboard is left alone, until you start it
   again.

@@ -100,6 +100,36 @@ async fn respects_a_stop_recorded_with_the_short_id_the_dashboard_sends() {
 }
 
 #[tokio::test]
+async fn leaves_alone_a_one_shot_container_that_finished_cleanly() {
+    let world = drifted();
+    world.with(|s| {
+        s.containers = vec![running("app", "new")];
+        s.containers[0].snapshot.state = "exited".into();
+        s.containers[0].snapshot.exit_code = Some(0);
+    });
+    assert!(world.healer().heal().await.unwrap().is_empty());
+    assert!(!world.happened("up web"));
+}
+
+#[tokio::test]
+async fn heals_a_one_shot_container_that_failed_or_has_old_configuration() {
+    let world = drifted();
+    world.with(|s| {
+        s.containers = vec![running("app", "new")];
+        s.containers[0].snapshot.state = "exited".into();
+        s.containers[0].snapshot.exit_code = Some(1);
+    });
+    assert_eq!(world.healer().heal().await.unwrap(), ["web"]);
+
+    let world = drifted();
+    world.with(|s| {
+        s.containers[0].snapshot.state = "exited".into();
+        s.containers[0].snapshot.exit_code = Some(0);
+    });
+    assert_eq!(world.healer().heal().await.unwrap(), ["web"]);
+}
+
+#[tokio::test]
 async fn heals_a_container_that_stopped_by_itself() {
     let world = drifted();
     world.with(|s| s.containers[0].snapshot.state = "exited".into());

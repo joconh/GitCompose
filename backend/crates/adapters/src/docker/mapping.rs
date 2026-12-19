@@ -37,6 +37,7 @@ pub fn runtime_container(inspected: ContainerInspectResponse) -> RuntimeContaine
             state: state.status.map(|s| s.to_string()).unwrap_or_default(),
             health,
             started_at: state.started_at,
+            exit_code: state.exit_code,
         },
         mounts: inspected
             .mounts

@@ -147,6 +147,36 @@ async fn the_hashes_are_asked_once_per_commit() {
 }
 
 #[tokio::test]
+async fn the_hashes_are_asked_again_after_a_deploy() {
+    let world = in_sync();
+    let statuses = world.statuses();
+    statuses.all().await.unwrap();
+    // A deploy finished after the hashes were read: a secret may have changed.
+    world.with(|s| {
+        let mut record = s.records[0].clone();
+        record.finished_at = "2026-03-10T09:09:00Z".parse().unwrap();
+        s.records.push(record);
+    });
+    statuses.all().await.unwrap();
+    assert_eq!(
+        world.events().iter().filter(|e| *e == "hashes web").count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_one_shot_container_that_finished_cleanly_is_synced() {
+    let world = in_sync();
+    world.with(|s| {
+        s.containers[0].snapshot.state = "exited".into();
+        s.containers[0].snapshot.exit_code = Some(0);
+    });
+    assert_eq!(state(&world).await, SyncState::Synced);
+    world.with(|s| s.containers[0].snapshot.exit_code = Some(2));
+    assert_eq!(state(&world).await, SyncState::OutOfSync);
+}
+
+#[tokio::test]
 async fn before_the_first_clone_there_is_nothing_to_report_and_no_error() {
     let world = World::default();
     world.with(|s| s.head_fails = true);

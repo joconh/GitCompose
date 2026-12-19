@@ -6,7 +6,9 @@ use chrono::{DateTime, Utc};
 use git_compose_domain::deploy::{Outcome, needs_recreate};
 use git_compose_domain::flags::{config_changed, secrets_changed};
 use git_compose_domain::policy::SyncPolicy;
-use git_compose_domain::service::{Observed, SyncEvidence, SyncState, sync_state};
+use git_compose_domain::service::{
+    COMPLETED, Observed, SyncEvidence, SyncState, is_completed, sync_state,
+};
 
 use crate::deploy::Deployer;
 use crate::error::Result;
@@ -150,7 +152,8 @@ impl SyncStatuses {
             return Ok((state, false));
         }
 
-        let wanted = self.wanted(service, head).await?;
+        let deployed_at = recent.first().map(|r| r.finished_at);
+        let wanted = self.wanted(service, head, deployed_at).await?;
         let containers = self.containers.in_project(&project_name(name)).await?;
         // Their stored hash holds a container id that Git cannot know: take
         // the hash as matching and judge only whether they run.
@@ -166,7 +169,11 @@ impl SyncStatuses {
                 let service_name = c.labels.get("com.docker.compose.service")?;
                 Some(Observed {
                     service: service_name,
-                    state: &c.snapshot.state,
+                    state: if is_completed(&c.snapshot.state, c.snapshot.exit_code) {
+                        COMPLETED
+                    } else {
+                        &c.snapshot.state
+                    },
                     hash: if shared.iter().any(|s| s == service_name) {
                         wanted.get(service_name).map(String::as_str)
                     } else {
@@ -207,10 +214,13 @@ impl SyncStatuses {
         &self,
         service: &ServiceDefinition,
         head: &str,
+        deployed_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<BTreeMap<String, String>> {
         let now = self.clock.now();
+        // A deploy after the hashes were read may have changed them (a secret).
         let fresh = |r: &Remembered| {
             r.commit == head
+                && deployed_at.is_none_or(|d| d <= r.at)
                 && (now - r.at)
                     .to_std()
                     .is_ok_and(|age| age < HASHES_VALID_FOR)

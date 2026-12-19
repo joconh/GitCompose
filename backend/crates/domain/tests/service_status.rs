@@ -17,6 +17,7 @@ fn snapshot(state: &str, health: Option<&str>) -> ContainerSnapshot {
         state: state.into(),
         health: health.map(Into::into),
         started_at: None,
+        exit_code: None,
     }
 }
 
