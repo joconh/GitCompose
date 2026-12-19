@@ -28,6 +28,10 @@ pub struct GitConfig {
     /// The user name sent with the token. Hosts differ in whether they look at
     /// it; GitHub, GitLab and Gitea accept any non-empty one.
     pub https_user: Option<String>,
+    /// When the upstream was rewritten (a force push), reset the clone to it
+    /// instead of reporting that it has diverged. The clone never holds
+    /// commits of its own, so only edits to tracked files are lost.
+    pub follow_force_pushes: bool,
 }
 
 /// Longest a clone or fetch may take.
@@ -194,12 +198,20 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
         .reference_to_annotated_commit(&upstream)
         .map_err(external)?;
     let (analysis, _) = repo.merge_analysis(&[&target]).map_err(external)?;
-    if analysis.is_up_to_date() {
+    let head_id = head.peel_to_commit().map_err(external)?.id();
+    if head_id == target.id() {
         return Ok(Update::default());
     }
-    if !analysis.is_fast_forward() {
+    // Upstream is behind the clone (rewound) or on another line (rewritten).
+    let rewritten = !analysis.is_fast_forward();
+    if rewritten && !config.follow_force_pushes {
+        if analysis.is_up_to_date() {
+            return Ok(Update::default());
+        }
         return Err(Error::Invalid(
-            "The local clone has diverged from its upstream".into(),
+            "The local clone has diverged from its upstream (a force push?). \
+             Set GIT_FOLLOW_FORCE_PUSHES=true to reset to the upstream"
+                .into(),
         ));
     }
 
@@ -210,6 +222,17 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
         .diff_tree_to_tree(Some(&old_tree), Some(&new_tree), None)
         .map_err(external)?;
     let changed_files = paths_of(&diff);
+
+    if rewritten {
+        tracing::warn!(
+            from = %head_id,
+            to = %target.id(),
+            "the upstream was rewritten; resetting the clone to it"
+        );
+        repo.reset(new_commit.as_object(), git2::ResetType::Hard, None)
+            .map_err(external)?;
+        return Ok(Update { changed_files });
+    }
 
     // Files first: if local edits conflict, the branch must not move.
     repo.checkout_tree(new_commit.as_object(), Some(CheckoutBuilder::new().safe()))

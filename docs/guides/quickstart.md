@@ -39,6 +39,7 @@ TELEGRAM_CHAT_ID=
 | `POLL_INTERVAL` | `300` | Seconds between checks |
 | `SSH_PRIVATE_KEY` | none | Key contents, instead of mounting `/root/.ssh/id_rsa` |
 | `GIT_TOKEN` | none | Access token for an `https://` repository (read access is enough). Without it the container's Git credential helpers are used |
+| `GIT_FOLLOW_FORCE_PUSHES` | `false` | When someone force-pushes the branch, reset the clone to it instead of stopping with "diverged". Services whose files differ are redeployed. Edits to tracked files in the work directory are lost |
 | `GIT_USERNAME` | `x-access-token` | User name sent with the token. GitHub, GitLab and Gitea accept any non-empty one |
 | `SSH_KNOWN_HOSTS` | none | `known_hosts` lines; without them host keys are **not verified** |
 | `BW_HOST` | none | Vault URL |

@@ -106,6 +106,67 @@ async fn refuses_to_merge_a_diverged_clone() {
 }
 
 #[tokio::test]
+async fn follows_a_force_push_when_asked() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    commit(&f.author, "web/docker-compose.yml", "v2", "second");
+    push(&f.author);
+    f.agent.update().await.unwrap();
+
+    // The author rewrites history: the second commit is replaced by another.
+    let branch = f.author.head().unwrap().name().unwrap().to_string();
+    let first = f
+        .author
+        .head()
+        .unwrap()
+        .peel_to_commit()
+        .unwrap()
+        .parent(0)
+        .unwrap();
+    f.author
+        .reset(first.as_object(), git2::ResetType::Hard, None)
+        .unwrap();
+    commit(
+        &f.author,
+        "web/docker-compose.yml",
+        "v2-rewritten",
+        "second, again",
+    );
+    f.author
+        .find_remote("origin")
+        .unwrap()
+        .push(&[format!("+{branch}:{branch}")], None)
+        .unwrap();
+
+    // By default it is reported and nothing moves.
+    let error = f.agent.update().await.unwrap_err();
+    assert!(
+        error.to_string().contains("GIT_FOLLOW_FORCE_PUSHES"),
+        "{error}"
+    );
+    let work = f.root.path().join("work");
+    assert_eq!(
+        fs::read_to_string(work.join("web/docker-compose.yml")).unwrap(),
+        "v2"
+    );
+
+    // Asked to follow, it resets and reports what changed.
+    let follower = LibGit::new(GitConfig {
+        url: Some(url_of(&f)),
+        work_dir: work.clone(),
+        follow_force_pushes: true,
+        ..GitConfig::default()
+    });
+    let update = follower.update().await.unwrap();
+    assert_eq!(update.changed_files, ["web/docker-compose.yml"]);
+    assert_eq!(
+        fs::read_to_string(work.join("web/docker-compose.yml")).unwrap(),
+        "v2-rewritten"
+    );
+    assert!(follower.update().await.unwrap().changed_files.is_empty());
+}
+
+#[tokio::test]
 async fn cloning_without_a_url_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let agent = LibGit::new(GitConfig {

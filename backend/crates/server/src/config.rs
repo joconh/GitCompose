@@ -17,6 +17,8 @@ pub struct Config {
     /// Access token for an `https://` repository.
     pub git_token: Option<String>,
     pub git_user: Option<String>,
+    /// Reset the clone when the upstream history is rewritten.
+    pub git_follow_force_pushes: bool,
     pub bitwarden: BitwardenConfig,
     pub telegram_token: Option<String>,
     pub telegram_chat: Option<String>,
@@ -61,6 +63,7 @@ impl Config {
             known_hosts: get("SSH_KNOWN_HOSTS"),
             git_token: get("GIT_TOKEN"),
             git_user: get("GIT_USERNAME"),
+            git_follow_force_pushes: flag("GIT_FOLLOW_FORCE_PUSHES"),
             bitwarden: BitwardenConfig {
                 server: get("BW_HOST"),
                 client_id: get("BW_CLIENTID"),
