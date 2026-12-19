@@ -7,7 +7,8 @@ For the code layout, see [Code architecture](../architecture/hexagonal.md).
 Every `POLL_INTERVAL` seconds, and on **Force Sync**:
 
 1. Clone the repository if the work directory has none. Nothing is deployed.
-2. Otherwise fetch and fast-forward. A diverged clone is reported, never merged.
+2. Otherwise fetch and fast-forward. A diverged clone (after a force push) is reported, never merged, unless
+   `GIT_FOLLOW_FORCE_PUSHES=true`, which resets the clone to the upstream.
 3. Redeploy each service whose directory holds a changed file.
 
 Only one sync runs at a time.

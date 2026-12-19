@@ -62,6 +62,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         known_hosts: config.known_hosts,
         https_token: config.git_token,
         https_user: config.git_user,
+        follow_force_pushes: config.git_follow_force_pushes,
     }));
 
     let migrator = Migrator::new(MigrationDeps {
