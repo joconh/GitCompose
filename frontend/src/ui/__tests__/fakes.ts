@@ -87,7 +87,7 @@ export function fakeGateways() {
 
 export async function render(
   component: Component,
-  options: { props?: Record<string, unknown>; path?: string; fakes?: ReturnType<typeof fakeGateways> } = {},
+  options: { props?: Record<string, unknown>; path?: string; fakes?: ReturnType<typeof fakeGateways>; attach?: boolean } = {},
 ) {
   const fakes = options.fakes ?? fakeGateways()
   const pinia = createPinia()
@@ -100,6 +100,7 @@ export async function render(
   await router.push(options.path ?? '/')
   const wrapper = mount(component, {
     props: options.props,
+    attachTo: options.attach ? document.body : undefined,
     global: { plugins: [pinia, router], provide: { [gatewaysKey as symbol]: fakes.gateways } },
   })
   await flushPromises()
