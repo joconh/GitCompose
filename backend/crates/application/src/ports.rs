@@ -79,6 +79,12 @@ pub trait ServiceCatalog: Send + Sync {
     }
     /// The same, for a compose file that is no longer in the work tree.
     async fn options_in(&self, compose: &str) -> Result<ServiceOptions>;
+    /// Files the compose file at `compose_path` uses from its own directory
+    /// (relative bind mounts, `env_file`) that are not there. After an export
+    /// of an old commit these are what Git did not have.
+    async fn missing_local_files(&self, _compose_path: &str) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
     /// Viewable files of the service directory, by relative path.
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>>;
     /// The actions of the service's `actions.yml`. None if it has no such file.

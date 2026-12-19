@@ -144,8 +144,11 @@ A deploy broke something and the fix is not ready? Open the service, go to
 - If the rollback itself fails, the service stays paused, so that no retry puts
   the broken version back. Roll back again, or resume it.
 - The old files run from a copy kept in the state directory
-  (`<STATE_DIR>/rollback/<service>`), not from the Git work tree, so a bind
-  mount of a relative path points at that copy while the service is paused.
+  (`<STATE_DIR>/rollback/<service>`), not from the Git work tree, and only
+  Git-tracked files are in it. If the compose file uses a relative bind mount
+  (`./data`) or an `env_file` (`.env`) that is not in that copy, the rollback is
+  refused and names the files, so that the service does not start with an empty
+  data directory. A tracked file that is mounted (`./nginx.conf`) is fine.
 
 ## Deploy order and hooks
 

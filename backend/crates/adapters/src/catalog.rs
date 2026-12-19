@@ -175,6 +175,19 @@ impl ServiceCatalog for FileCatalog {
         Ok(ServiceOptions::from_services(&services_of(&document)))
     }
 
+    async fn missing_local_files(&self, compose_path: &str) -> Result<Vec<String>> {
+        let path = compose_path.to_string();
+        blocking(move || {
+            let document = parse_compose(&read(&path)?)?;
+            let directory = Path::new(&path).parent().unwrap_or(Path::new("."));
+            Ok(local_files(&document)
+                .into_iter()
+                .filter(|f| std::fs::symlink_metadata(directory.join(f)).is_err())
+                .collect())
+        })
+        .await
+    }
+
     async fn read_files(&self, service: &ServiceDefinition) -> Result<BTreeMap<String, String>> {
         let directory = self.root.join(&service.directory);
         blocking(move || Ok(viewable_files(&directory))).await
@@ -201,6 +214,55 @@ fn parse_compose(content: &str) -> Result<serde_norway::Value> {
     let mut document: serde_norway::Value = serde_norway::from_str(content).map_err(invalid)?;
     document.apply_merge().map_err(invalid)?;
     Ok(document)
+}
+
+/// Paths next to the compose file that its services need: relative bind
+/// mounts and `env_file` entries. Paths with a variable in them are skipped.
+fn local_files(document: &serde_norway::Value) -> Vec<String> {
+    use serde_norway::Value;
+    let relative = |p: &str| {
+        !p.contains('$') && (p == "." || p == ".." || p.starts_with("./") || p.starts_with("../"))
+    };
+    let mut found = Vec::new();
+    let services = document.get("services").and_then(Value::as_mapping);
+    for service in services.into_iter().flatten().map(|(_, s)| s) {
+        for volume in service
+            .get("volumes")
+            .and_then(Value::as_sequence)
+            .into_iter()
+            .flatten()
+        {
+            let source = match volume {
+                Value::String(s) => s.split(':').next().map(str::to_string),
+                Value::Mapping(_) if volume.get("type").and_then(Value::as_str) == Some("bind") => {
+                    volume
+                        .get("source")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                }
+                _ => None,
+            };
+            found.extend(source.filter(|s| relative(s)));
+        }
+        let env_files: Vec<&Value> = match service.get("env_file") {
+            Some(Value::Sequence(list)) => list.iter().collect(),
+            Some(single @ Value::String(_)) => vec![single],
+            _ => Vec::new(),
+        };
+        for entry in env_files {
+            let optional = entry.get("required").and_then(Value::as_bool) == Some(false);
+            let path = match entry {
+                Value::String(s) => Some(s.as_str()),
+                _ => entry.get("path").and_then(Value::as_str),
+            };
+            if let Some(path) = path.filter(|p| !optional && !p.contains('$')) {
+                found.push(path.to_string());
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
 }
 
 fn parse_actions(content: &str) -> Result<Vec<Action>> {
