@@ -28,4 +28,33 @@ describe('SystemModal', () => {
     expect(wrapper.text()).not.toContain('Are you absolutely sure?')
     expect(wrapper.emitted('close')).toBeUndefined()
   })
+
+  it('keeps Tab inside the dialog and gives focus back when it closes', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const { wrapper } = await render(SystemModal, { props: { isOpen: false }, attach: true })
+    await wrapper.setProps({ isOpen: true })
+    await flushPromises()
+    const dialog = wrapper.find('[role="dialog"]').element as HTMLElement
+    const inside = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled])'))
+    const last = inside[inside.length - 1]
+
+    last.focus()
+    const forward = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true })
+    window.dispatchEvent(forward)
+    expect(forward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(inside[0])
+
+    inside[0].focus()
+    const backward = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true })
+    window.dispatchEvent(backward)
+    expect(backward.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(last)
+
+    await wrapper.setProps({ isOpen: false })
+    expect(document.activeElement).toBe(opener)
+    wrapper.unmount()
+    opener.remove()
+  })
 })

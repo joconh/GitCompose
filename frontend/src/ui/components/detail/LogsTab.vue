@@ -18,6 +18,35 @@ let terminal: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let subscription: Subscription | null = null
 
+/** The same output as plain text, which a screen reader can read and a user can select and search. */
+const MAX_LINES = 1000
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g
+let lines: string[] = []
+let partial = ''
+const textView = ref(false)
+const text = ref('')
+let textTimer: ReturnType<typeof setTimeout> | undefined
+
+const refreshText = () => {
+  textTimer = undefined
+  text.value = lines.join('\n')
+}
+
+const record = (chunk: string) => {
+  const parts = (partial + chunk.replace(ANSI, '').replace(/\r/g, '')).split('\n')
+  partial = parts.pop() ?? ''
+  lines.push(...parts)
+  if (lines.length > MAX_LINES) lines = lines.slice(-MAX_LINES)
+  // Updated at most a few times a second: a busy log would flood a reader.
+  if (textView.value && textTimer === undefined) textTimer = setTimeout(refreshText, 500)
+}
+
+const toggleText = () => {
+  textView.value = !textView.value
+  if (textView.value) refreshText()
+}
+
 const fit = () => fitAddon?.fit()
 const note = (colour: number, text: string) => terminal?.writeln(`\x1b[${colour}m--- ${text} ---\x1b[0m`)
 
@@ -56,7 +85,10 @@ const open = () => {
       retries = 0
       note(32, 'Connected to container logs')
     },
-    onData: (chunk) => terminal?.write(chunk),
+    onData: (chunk) => {
+      terminal?.write(chunk)
+      record(chunk)
+    },
     // An error is followed by a close, which does the retrying.
     onError: () => note(31, 'Connection error'),
     onClose: () => void dropped('Connection closed'),
@@ -68,6 +100,9 @@ const connect = () => {
   stopRetrying()
   retries = 0
   terminal?.clear()
+  lines = []
+  partial = ''
+  text.value = ''
   open()
 }
 
@@ -92,6 +127,7 @@ watch(selected, connect)
 
 onUnmounted(() => {
   stopRetrying()
+  clearTimeout(textTimer)
   window.removeEventListener('resize', fit)
   subscription?.close()
   terminal?.dispose()
@@ -112,9 +148,28 @@ onUnmounted(() => {
       <button @click="connect" class="text-gray-400 hover:text-white text-sm">
         Reconnect
       </button>
+      <button
+        @click="toggleText"
+        :aria-pressed="textView"
+        class="text-gray-400 hover:text-white text-sm"
+      >
+        Text view
+      </button>
     </div>
+    <!-- Plain text, for screen readers, selection and search -->
+    <pre
+      v-if="textView"
+      role="log"
+      aria-label="Container logs"
+      aria-live="off"
+      tabindex="0"
+      class="rounded overflow-auto h-[500px] border border-gray-700 bg-[#1f2937] p-2 text-xs text-gray-300 whitespace-pre-wrap"
+    >{{ text }}</pre>
     <!-- Terminal Container -->
-    <div class="rounded overflow-hidden h-[500px] border border-gray-700 bg-[#1f2937] pl-2 pt-2">
+    <div
+      v-show="!textView"
+      class="rounded overflow-hidden h-[500px] border border-gray-700 bg-[#1f2937] pl-2 pt-2"
+    >
       <div ref="terminalContainer" class="w-full h-full"></div>
     </div>
   </div>

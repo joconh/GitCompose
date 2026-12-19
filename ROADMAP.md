@@ -88,6 +88,7 @@ Needed before the sync status can be trusted.
 - [x] A migration stops every running container of the project, not only those labelled `gitcompose.depends_on`, so a worker cannot write between the dump and the swap
 - [x] System prune waits for running deploys and migrations, and holds back new ones until it is done
 - [x] Signing out, or a session expiring, closes the log and stats streams it opened (checked every second)
+- [x] Dashboard: the maintenance dialog keeps Tab inside it and returns focus when it closes; the logs have a **Text view** (plain text, no colour codes, last 1000 lines) for screen readers, selection and search
 
 ## Later
 

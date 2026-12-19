@@ -72,4 +72,31 @@ describe('LogsTab', () => {
     await vi.advanceTimersByTimeAsync(60000)
     expect(gateways.logs.follow).toHaveBeenCalledTimes(1)
   })
+
+  it('offers the output as plain text, without colour codes, and keeps it bounded', async () => {
+    const { wrapper, logHandlers } = await render(LogsTab, { props })
+    expect(wrapper.find('[role="log"]').exists()).toBe(false)
+
+    logHandlers[0].onData('\x1b[32mstarted\x1b[0m\r\nlisten')
+    logHandlers[0].onData('ing on 80\n')
+    const toggle = wrapper.findAll('button').find((b) => b.text() === 'Text view')!
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    await toggle.trigger('click')
+    const log = wrapper.find('[role="log"]')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(log.text()).toBe('started\nlistening on 80')
+    expect(log.attributes('aria-live')).toBe('off')
+
+    // New output reaches the view, a moment later.
+    logHandlers[0].onData('more\n')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(wrapper.find('[role="log"]').text()).toBe('started\nlistening on 80\nmore')
+
+    const flood = Array.from({ length: 1500 }, (_, i) => `line ${i}`).join('\n') + '\n'
+    logHandlers[0].onData(flood)
+    await vi.advanceTimersByTimeAsync(600)
+    const shown = wrapper.find('[role="log"]').text().split('\n')
+    expect(shown).toHaveLength(1000)
+    expect(shown[999]).toBe('line 1499')
+  })
 })
