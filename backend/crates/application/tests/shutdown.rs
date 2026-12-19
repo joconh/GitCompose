@@ -89,3 +89,49 @@ async fn a_deploy_refused_during_shutdown_is_recorded_as_skipped() {
         git_compose_domain::deploy::Outcome::Skipped
     );
 }
+
+#[tokio::test]
+async fn a_deploy_the_sync_could_not_start_is_owed_to_the_next_start() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.changed_files = vec!["web/nginx.conf".into()]);
+    let deployer = world.deployer();
+    deployer.shutdown().await;
+
+    world.synchronizer_for(deployer).run().await.unwrap();
+
+    let owed = world.with(|s| s.retries.clone());
+    assert_eq!(owed.len(), 1, "{owed:?}");
+    assert_eq!(owed[0].service, "web");
+    assert!(owed[0].due <= world.with(|s| s.clock).unwrap_or(owed[0].due));
+    assert!(owed[0].recreate, "a mounted file changed");
+    // The next start redeploys it, with the containers recreated.
+    world.synchronizer().retry_due().await.unwrap();
+    assert!(world.happened("up web"));
+    assert!(world.with(|s| s.retries.is_empty()));
+}
+
+#[tokio::test]
+async fn a_deploy_that_succeeds_leaves_nothing_owed_and_is_not_shown_as_failed() {
+    let world = World::default();
+    world.add_service("web", "x");
+    world.with(|s| s.changed_files = vec!["web/f".into()]);
+    world.synchronizer().run().await.unwrap();
+    assert!(world.with(|s| s.retries.is_empty()));
+
+    // An owed deploy is not a failure.
+    world.with(|s| {
+        s.retries
+            .push(git_compose_application::ports::PendingRetry {
+                service: "web".into(),
+                failures: 0,
+                due: "2026-03-10T09:08:07Z".parse().unwrap(),
+                recreate: false,
+            })
+    });
+    let states = world.statuses().all().await.unwrap();
+    assert_ne!(
+        states[0].state,
+        git_compose_domain::service::SyncState::Failed
+    );
+}

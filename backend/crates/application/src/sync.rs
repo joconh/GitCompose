@@ -135,6 +135,36 @@ impl Synchronizer {
         Ok(changed)
     }
 
+    /// Queues a deploy that is due now, without failures. A deploy that is
+    /// already waiting for a retry keeps its place.
+    async fn owe(&self, name: &str, recreate: bool) {
+        let result = match self.retries.get(name).await {
+            Ok(Some(pending)) if pending.recreate || !recreate => return,
+            Ok(Some(pending)) => {
+                self.retries
+                    .schedule(&PendingRetry {
+                        recreate,
+                        ..pending
+                    })
+                    .await
+            }
+            Ok(None) => {
+                self.retries
+                    .schedule(&PendingRetry {
+                        service: name.into(),
+                        failures: 0,
+                        due: self.clock.now(),
+                        recreate,
+                    })
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::warn!(service = name, %error, "could not record the deploy owed");
+        }
+    }
+
     async fn redeploy(&self, changed: &[String]) -> Result<()> {
         // Listed after the pull, so services added by it are included.
         let services = self.catalog.list().await?;
@@ -168,12 +198,22 @@ impl Synchronizer {
             }
             affected.push((name, options.after));
         }
-        for name in deploy_order(&affected) {
-            // Compose does not notice a changed file that is only mounted.
-            let recreate = services.iter().find(|s| s.name == name).is_some_and(|s| {
+        let order = deploy_order(&affected);
+        // Compose does not notice a changed file that is only mounted.
+        let recreates = |name: &str| {
+            services.iter().find(|s| s.name == name).is_some_and(|s| {
                 let compose_file = s.compose_path.rsplit('/').next().unwrap_or_default();
                 needs_recreate(&changed, &s.directory, compose_file)
-            });
+            })
+        };
+        // The pull has moved the branch: from here the diff is gone. Each
+        // deploy owed is written down first, so that a crash or a shutdown
+        // before it leaves it to be retried at the next start.
+        for name in &order {
+            self.owe(name, recreates(name)).await;
+        }
+        for name in order {
+            let recreate = recreates(name);
             if let Err(error) = self
                 .deployer
                 .deploy_with(name, Trigger::Sync, recreate)
