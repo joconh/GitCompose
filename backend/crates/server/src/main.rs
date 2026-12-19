@@ -188,6 +188,25 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
     })
 }
 
+/// Runs the task `make` builds again whenever it panics, after `pause`. Without
+/// it a panic would end the polling for good while the health check kept
+/// answering. A task that returns, or is cancelled, is not restarted.
+async fn supervise<F, Fut>(name: &'static str, pause: Duration, mut make: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    loop {
+        match tokio::spawn(make()).await {
+            Err(error) if error.is_panic() => {
+                tracing::error!(task = name, "the task panicked; starting it again");
+                tokio::time::sleep(pause).await;
+            }
+            _ => return,
+        }
+    }
+}
+
 async fn poll(
     synchronizer: Arc<Synchronizer>,
     pruner: Arc<Pruner>,
@@ -284,7 +303,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (port, interval, has_repo) = (config.port, config.poll_interval, config.repo_url.is_some());
     let app = build(config)?;
     if has_repo {
-        tokio::spawn(poll(app.synchronizer, app.pruner, app.healer, interval));
+        let (synchronizer, pruner, healer) = (app.synchronizer, app.pruner, app.healer);
+        tokio::spawn(supervise("poll", Duration::from_secs(10), move || {
+            poll(
+                synchronizer.clone(),
+                pruner.clone(),
+                healer.clone(),
+                interval,
+            )
+        }));
     } else {
         tracing::warn!("GIT_REPO_URL is not set; polling is off");
     }
@@ -319,6 +346,23 @@ mod tests {
 
     const fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
+    }
+
+    #[tokio::test]
+    async fn a_task_that_panics_is_started_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let starts = Arc::new(AtomicUsize::new(0));
+        let counted = starts.clone();
+        supervise("test", Duration::from_millis(1), move || {
+            let n = counted.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < 2 {
+                    panic!("boom");
+                }
+            }
+        })
+        .await;
+        assert_eq!(starts.load(Ordering::SeqCst), 3);
     }
 
     #[test]
