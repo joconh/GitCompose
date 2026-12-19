@@ -126,6 +126,15 @@ pub struct SyncEvidence<'a> {
     pub files_changed: bool,
 }
 
+/// The state `Observed` carries for a container that finished cleanly.
+pub const COMPLETED: &str = "completed";
+
+/// A container that ran to the end and exited cleanly: a migration, a seed, a
+/// job. Compose leaves it there on purpose.
+pub fn is_completed(state: &str, exit_code: Option<i64>) -> bool {
+    state == "exited" && exit_code == Some(0)
+}
+
 /// Failed, then Progressing, then OutOfSync outrank Synced. A container that
 /// belongs to no wanted service is ignored: one-off runs leave such containers.
 pub fn sync_state(evidence: &SyncEvidence) -> SyncState {
@@ -143,9 +152,9 @@ pub fn sync_state(evidence: &SyncEvidence) -> SyncState {
             .filter(|c| c.service == service)
             .collect();
         mine.is_empty()
-            || mine
-                .iter()
-                .any(|c| c.state != "running" || c.hash != Some(hash.as_str()))
+            || mine.iter().any(|c| {
+                !(c.state == "running" || c.state == COMPLETED) || c.hash != Some(hash.as_str())
+            })
     });
     if drifted || evidence.files_changed {
         SyncState::OutOfSync
