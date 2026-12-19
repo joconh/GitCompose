@@ -397,7 +397,7 @@ export interface paths {
         /**
          * Syncs now. The answer comes at once: Git hosts give up after about ten
          *     seconds, and a sync can deploy for much longer.
-         * @description Only exists when WEBHOOK_SECRET is set. The body must be signed: X-Hub-Signature-256 (sha256=<hex>, HMAC-SHA256 of the body) or X-Gitea-Signature (hex).
+         * @description Only exists when WEBHOOK_SECRET is set. The body must be signed: X-Hub-Signature-256 (sha256=<hex>, HMAC-SHA256 of the body) or X-Gitea-Signature (hex); or, from GitLab, X-Gitlab-Token must equal the secret.
          */
         post: operations["receive"];
         delete?: never;
