@@ -49,9 +49,9 @@
 <li><strong>Secret</strong>: the value of <code>WEBHOOK_SECRET</code></li>
 <li><strong>Events</strong>: just the push event</li>
 </ul>
-<p>Gitea is set up the same way. GitLab is not supported: it sends a plain token instead of a signature.</p>
+<p>Gitea is set up the same way. In GitLab (<strong>Settings, Webhooks</strong>) set the <strong>Secret token</strong> to the value of <code>WEBHOOK_SECRET</code> and tick <strong>Push events</strong>. GitLab sends the secret itself in <code>X-Gitlab-Token</code> instead of signing the body, so use HTTPS.</p>
 <ul>
-<li>The body must be signed with the secret (<code>X-Hub-Signature-256</code>, or Gitea's <code>X-Gitea-Signature</code>); anything else gets <code>401</code> and starts nothing.</li>
+<li>The body must be signed with the secret (<code>X-Hub-Signature-256</code>, or Gitea's <code>X-Gitea-Signature</code>), or GitLab's <code>X-Gitlab-Token</code> must equal it; anything else gets <code>401</code> and starts nothing.</li>
 <li>There is no session: the signature is the only credential, so the agent must be reachable from the Git host, through your <a href="reverse-proxy.html">reverse proxy</a>.</li>
 <li>A push starts a sync and the answer comes at once (<code>202</code>). Several pushes in a row share one waiting sync. A ping, and events other than a push, are answered with <code>200</code> and do nothing.</li>
 <li>A push to another branch also starts a sync, which finds nothing new.</li>

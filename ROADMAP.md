@@ -49,7 +49,7 @@ Needed before the sync status can be trusted.
   running containers is not done)
 - [x] History tab
 - [x] Signed (HMAC) push webhook; polling stays as the fallback (GitHub and
-  Gitea; GitLab sends a token, not a signature, and is not supported)
+  Gitea, and GitLab's secret token since 1.3.2)
 
 ## 1.4: control (released in 1.3.0)
 

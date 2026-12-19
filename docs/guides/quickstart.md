@@ -119,11 +119,13 @@ In GitHub, open the repository's **Settings, Webhooks, Add webhook**:
 - **Secret**: the value of `WEBHOOK_SECRET`
 - **Events**: just the push event
 
-Gitea is set up the same way. GitLab is not supported: it sends a plain token
-instead of a signature.
+Gitea is set up the same way. In GitLab (**Settings, Webhooks**) put the URL, set
+**Secret token** to the value of `WEBHOOK_SECRET` and tick **Push events**. GitLab
+sends the secret itself in `X-Gitlab-Token` instead of signing the body, so use
+HTTPS.
 
 - The body must be signed with the secret (`X-Hub-Signature-256`, or Gitea's
-  `X-Gitea-Signature`); anything else gets `401` and starts nothing.
+  `X-Gitea-Signature`), or GitLab's `X-Gitlab-Token` must equal it; anything else gets `401` and starts nothing.
 - There is no session: the signature is the only credential, so the agent must
   be reachable from the Git host, through your [reverse proxy](./reverse-proxy.md).
 - A push starts a sync and the answer comes at once (`202`). Several pushes in
