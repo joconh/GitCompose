@@ -36,6 +36,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Custom actions](./docs/guides/custom-actions.md)
 - [Database migrations](./docs/guides/database-migrations.md)
 - [Reverse proxy](./docs/guides/reverse-proxy.md)
+- [Monitoring with Prometheus](./docs/guides/monitoring.md)
 - [Checking the vault connection](./docs/guides/checking-the-vault.md)
 - [How the agent works](./docs/agent/architecture.md)
 - [HTTP API](./docs/agent/api.md)

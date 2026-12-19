@@ -173,6 +173,10 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             session_ttl: SESSION_TTL,
         },
     );
+    if let Some(token) = &config.metrics_token {
+        state = state.with_metrics(token);
+        tracing::info!("metrics are on at /api/v1/metrics");
+    }
     if let Some(secret) = &config.webhook_secret {
         state = state.with_webhook(secret);
         tracing::info!("the push webhook is on at /api/v1/webhook");
