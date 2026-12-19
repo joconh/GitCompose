@@ -137,7 +137,12 @@ impl SyncStatuses {
     async fn state_of(&self, service: &ServiceDefinition, head: &str) -> Result<(SyncState, bool)> {
         let name = service.name.as_str();
         let recent = self.history.recent(name, LOOKBACK).await?;
-        let failing = self.retries.get(name).await?.is_some()
+        // A retry without failures is a deploy that is owed, not one that failed.
+        let failing = self
+            .retries
+            .get(name)
+            .await?
+            .is_some_and(|r| r.failures > 0)
             || recent.first().is_some_and(|r| r.outcome == Outcome::Failed);
         let deploying = self.deployer.is_deploying(name);
         // Not worth the Compose call: these outrank anything it could add.

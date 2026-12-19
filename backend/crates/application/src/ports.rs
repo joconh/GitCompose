@@ -354,7 +354,8 @@ pub trait DeployHistory: Send + Sync {
     async fn recent(&self, service: &str, limit: usize) -> Result<Vec<DeployRecord>>;
 }
 
-/// A deploy that failed and will be tried again.
+/// A deploy that failed and will be tried again, or (with no failures) one
+/// that a sync owes: it is queued before it runs, so a crash does not lose it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingRetry {
     pub service: String,

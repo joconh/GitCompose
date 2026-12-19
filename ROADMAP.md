@@ -83,6 +83,7 @@ Needed before the sync status can be trusted.
 - [x] Rollback is refused, naming the files, when the service uses relative bind mounts or `env_file`s that Git does not have
 - [x] Project names follow Compose (`my.app` is `myapp`), and a directory that fails to read stops sync and prune instead of looking like a deleted service
 - [x] A one-shot container that exited cleanly is not drift, and the configuration hashes are read again after a deploy
+- [x] A deploy a sync owes is written down before it runs, so a crash or a shutdown in between no longer loses it: it is retried at the next start
 
 ## Later
 
