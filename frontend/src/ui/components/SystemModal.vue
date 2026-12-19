@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { pruneAndMeasure } from '../../application/useCases'
 import { formatBytes } from '../../domain/format'
 import type { DiskUsage, PruneReport } from '../../domain/system'
@@ -7,7 +7,7 @@ import { useGateways } from '../gateways'
 import { useNotificationStore } from '../stores/notifications'
 
 const props = defineProps<{ isOpen: boolean }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
 
 const { system } = useGateways()
 const notifications = useNotificationStore()
@@ -17,6 +17,15 @@ const usage = ref<DiskUsage | null>(null)
 const report = ref<PruneReport | null>(null)
 const showConfirm = ref(false)
 const includeVolumes = ref(false)
+const dialog = ref<HTMLElement | null>(null)
+
+const onKey = (event: KeyboardEvent) => {
+  if (event.key !== 'Escape') return
+  // Escape backs out of the confirmation first.
+  if (showConfirm.value) showConfirm.value = false
+  else emit('close')
+}
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 const fetchUsage = async () => {
   loading.value = true
@@ -50,8 +59,14 @@ const handlePrune = async () => {
   }
 }
 
-watch(() => props.isOpen, (isOpen) => {
-  if (!isOpen) return
+watch(() => props.isOpen, async (isOpen) => {
+  if (!isOpen) {
+    window.removeEventListener('keydown', onKey)
+    return
+  }
+  window.addEventListener('keydown', onKey)
+  await nextTick()
+  dialog.value?.focus()
   report.value = null
   showConfirm.value = false
   fetchUsage()
@@ -60,18 +75,25 @@ watch(() => props.isOpen, (isOpen) => {
 
 <template>
   <div v-if="isOpen" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-    <div class="bg-gray-800 rounded-lg shadow-xl border border-gray-700 w-full max-w-2xl max-h-[90vh] overflow-y-auto relative">
+    <div
+      ref="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="system-modal-title"
+      tabindex="-1"
+      class="bg-gray-800 rounded-lg shadow-xl border border-gray-700 w-full max-w-2xl max-h-[90vh] overflow-y-auto relative focus:outline-none"
+    >
       
       <!-- Header -->
       <div class="flex justify-between items-center p-6 border-b border-gray-700 bg-gray-800 sticky top-0 z-10">
-        <h2 class="text-xl font-bold text-white flex items-center">
+        <h2 id="system-modal-title" class="text-xl font-bold text-white flex items-center">
           <svg class="w-6 h-6 mr-2 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
           </svg>
           System Maintenance
         </h2>
-        <button @click="$emit('close')" class="text-gray-400 hover:text-white">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button @click="$emit('close')" aria-label="Close" class="text-gray-400 hover:text-white">
+          <svg class="w-6 h-6" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
           </svg>
         </button>

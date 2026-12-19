@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import App from '../App.vue'
 import { useAuthStore } from '../stores/auth'
+import { useStatusStore } from '../stores/status'
 import { button, fakeGateways, render } from './fakes'
 
 const loggedOut = () => {
@@ -11,6 +12,20 @@ const loggedOut = () => {
 }
 
 describe('App', () => {
+  it('warns when the agent stops answering and clears the warning when it is back', async () => {
+    const { wrapper, gateways } = await render(App)
+    const store = useStatusStore()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    gateways.services.getStatus.mockRejectedValueOnce(new Error('down'))
+    await store.fetchStatus()
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toContain('not answering')
+    await store.fetchStatus()
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
   it('asks for the token without a session', async () => {
     const { wrapper, gateways } = await render(App, { fakes: loggedOut() })
     expect(wrapper.find('input[type="password"]').exists()).toBe(true)
