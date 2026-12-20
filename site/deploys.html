@@ -19,7 +19,7 @@
 <nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html" aria-current="page">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#webhook">Push webhook </a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#preview">Preview a sync</a></li><li><a href="#webhook">Push webhook </a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
 <h1>Deploys</h1>
 <p class="lead">What the agent does when Git changes, what it shows you, and what it does when something fails.</p>
 
@@ -39,6 +39,16 @@
 <li><code>docker compose up -d --remove-orphans</code>. With secrets, the file is rewritten to <code>docker-compose-tmp.yml</code> (readable only by its owner, removed afterwards) with each placeholder replaced by <code>${GIT_COMPOSE_SECRET_n}</code>. The values are set as environment variables of that one process.</li>
 </ol>
 <p>On <code>SIGTERM</code> or <code>SIGINT</code> the agent refuses new deploys (<code>503</code>, plus a notification naming the service), waits for the running ones and exits. A second signal exits at once.</p>
+
+<h2 id="preview">Preview a sync</h2>
+<p>Press <strong>Preview</strong> next to <strong>Force Sync</strong> to see what the next sync would do before it does it. The agent fetches from Git and lists, for each service the new commits touch, one of:</p>
+<ul>
+<li><strong>Deploy</strong>, or <strong>Deploy, recreating containers</strong> when a mounted file changed.</li>
+<li><strong>Deploy (new service)</strong>, for a directory that gets its first compose file.</li>
+<li><strong>Removed from Git</strong>, when its compose file is deleted. Nothing is stopped unless it asked for <a href="control.html#prune">prune</a>.</li>
+<li><strong>Held back</strong>, for a manual service or one paused by a rollback.</li>
+</ul>
+<p>Each service lists the changed files behind it, in the order the deploys would run. The preview deploys nothing, sends no notification and does not move the work tree: only Git's record of the remote is updated, so the real sync that follows finds the same changes. It says so if Git has nothing new, if the upstream was rewritten, and if the clone has diverged. The same answer is at <a href="api.html"><code>POST /api/v1/sync/preview</code></a>.</p>
 
 <h2 id="webhook">Push webhook </h2>
 <p>Polling is the fallback. With a webhook the agent syncs as soon as you push. Set <code>WEBHOOK_SECRET</code> (at least 16 characters, for example <code>openssl rand -hex 32</code>) and restart. Without it the endpoint does not exist.</p>

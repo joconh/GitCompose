@@ -31,6 +31,8 @@ pub struct State {
     pub encrypted: HashMap<String, Vec<(String, String)>>,
     pub cloned: bool,
     pub changed_files: Vec<String>,
+    /// What `incoming` reports.
+    pub incoming: Option<Incoming>,
     pub services: Vec<ServiceDefinition>,
     pub compose: HashMap<String, String>,
     pub options: HashMap<String, ServiceOptions>,
@@ -205,6 +207,10 @@ impl GitRepository for World {
             }),
             message: "latest".into(),
         })
+    }
+    async fn incoming(&self) -> Result<Option<Incoming>> {
+        self.record("git incoming".into())?;
+        Ok(self.with(|s| s.incoming.clone()))
     }
     async fn export(&self, commit: &str, directory: &str, dest: &str) -> Result<()> {
         self.record(format!("export {commit} {directory} {dest}"))

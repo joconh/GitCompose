@@ -3,8 +3,8 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::ports::StatsSample;
 use git_compose_application::{
-    Backup, ComposeDiff, ContainerView, SecretAudit, ServiceSync, ServiceUpdate, ServiceView,
-    SyncStatus,
+    Backup, ComposeDiff, ContainerView, Outcome, Plan, SecretAudit, ServiceSync, ServiceUpdate,
+    ServiceView, SyncStatus,
 };
 use git_compose_domain::actions::{Action, ActionRun};
 use git_compose_domain::deploy::DeployRecord;
@@ -41,6 +41,68 @@ impl From<SyncStatus> for StatusDto {
                 hash: c.hash,
                 message: c.message,
             }),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PlannedServiceDto {
+    name: String,
+    /// `deploy`, `recreate` (a mounted file changed), `new`, `removed`,
+    /// `held_manual` or `held_paused`. Only the first two and `new` deploy.
+    action: &'static str,
+    /// The changed files that concern the service.
+    files: Vec<String>,
+}
+
+/// What the next sync would do. Nothing has been changed.
+#[derive(Serialize, ToSchema)]
+pub struct SyncPreviewDto {
+    /// Git has nothing new.
+    up_to_date: bool,
+    from: Option<CommitDto>,
+    to: Option<CommitDto>,
+    /// The upstream was rewritten: the clone would be reset to it.
+    rewritten: bool,
+    services: Vec<PlannedServiceDto>,
+}
+
+impl From<Option<Plan>> for SyncPreviewDto {
+    fn from(plan: Option<Plan>) -> Self {
+        let Some(plan) = plan else {
+            return Self {
+                up_to_date: true,
+                from: None,
+                to: None,
+                rewritten: false,
+                services: Vec::new(),
+            };
+        };
+        let commit = |c: git_compose_application::ports::Commit| CommitDto {
+            hash: c.hash,
+            message: c.message,
+        };
+        Self {
+            up_to_date: false,
+            from: Some(commit(plan.from)),
+            to: Some(commit(plan.to)),
+            rewritten: plan.rewritten,
+            services: plan
+                .services
+                .into_iter()
+                .map(|s| PlannedServiceDto {
+                    name: s.name,
+                    action: match s.outcome {
+                        Outcome::Deploy { recreate: false } => "deploy",
+                        Outcome::Deploy { recreate: true } => "recreate",
+                        Outcome::New => "new",
+                        Outcome::Removed => "removed",
+                        Outcome::HeldManual => "held_manual",
+                        Outcome::HeldPaused => "held_paused",
+                    },
+                    files: s.files,
+                })
+                .collect(),
         }
     }
 }

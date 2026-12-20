@@ -32,6 +32,29 @@ describe('API v1 adapter', () => {
     expect(http.get).toHaveBeenCalledWith('/api/v1/sync/services')
   })
 
+  it('previews a sync and shows an action it does not know as unknown', async () => {
+    const http = client({
+      up_to_date: false,
+      from: { hash: 'a', message: 'm' },
+      to: { hash: 'b', message: 'n' },
+      rewritten: false,
+      services: [{ name: 'web', action: 'recreate', files: ['web/f'] }, { name: 'x', action: 'teleport', files: [] }],
+    })
+    await expect(api(http).services.previewSync()).resolves.toEqual({
+      upToDate: false,
+      from: { hash: 'a', message: 'm' },
+      to: { hash: 'b', message: 'n' },
+      rewritten: false,
+      services: [{ name: 'web', action: 'recreate', files: ['web/f'] }, { name: 'x', action: 'unknown', files: [] }],
+    })
+    expect(http.post).toHaveBeenCalledWith('/api/v1/sync/preview')
+  })
+
+  it('maps a preview with nothing new', async () => {
+    await expect(api(client({ up_to_date: true, rewritten: false, services: [] })).services.previewSync())
+      .resolves.toEqual({ upToDate: true, from: null, to: null, rewritten: false, services: [] })
+  })
+
   it('rolls a service back to a commit and resumes it', async () => {
     const http = client()
     await api(http).services.rollback('web', 'c1')

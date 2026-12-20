@@ -17,3 +17,13 @@ describe('sync state', () => {
     expect(syncLabel('out_of_sync')).toBe('Out of sync')
   })
 })
+
+describe('planned actions', () => {
+  it('names each one and shows an unknown one as unknown', async () => {
+    const { parsePlannedAction, plannedLabel, deploysOnSync } = await import('../sync')
+    expect(plannedLabel(parsePlannedAction('recreate'))).toBe('Deploy, recreating containers')
+    expect(parsePlannedAction('later')).toBe('unknown')
+    expect(['deploy', 'recreate', 'new'].every((a) => deploysOnSync(parsePlannedAction(a)))).toBe(true)
+    expect(['removed', 'held_manual', 'held_paused', 'unknown'].some((a) => deploysOnSync(parsePlannedAction(a)))).toBe(false)
+  })
+})

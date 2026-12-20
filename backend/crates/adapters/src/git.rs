@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::{Commit, GitRepository, Update};
+use git_compose_application::ports::{ChangeKind, Commit, GitRepository, Incoming, Update};
 use git2::build::{CheckoutBuilder, RepoBuilder};
 use git2::{
     CertificateCheckStatus, Cred, CredentialType, FetchOptions, RemoteCallbacks, Repository,
@@ -170,11 +170,15 @@ fn clone_into(config: &GitConfig, url: &str, staging: &Path) -> Result<()> {
     Ok(())
 }
 
-fn fast_forward(config: &GitConfig) -> Result<Update> {
+/// Fetches and returns the branch, its reference name and the commit its
+/// upstream is at.
+fn fetch_upstream<'a>(
+    config: &GitConfig,
+    repo: &'a Repository,
+) -> Result<(git2::Reference<'a>, String, git2::AnnotatedCommit<'a>)> {
     if let Some(lines) = &config.known_hosts {
         install_known_hosts(lines)?;
     }
-    let repo = open(config)?;
     let head = repo.head().map_err(external)?;
     let branch_ref = head
         .name()
@@ -197,6 +201,75 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
     let target = repo
         .reference_to_annotated_commit(&upstream)
         .map_err(external)?;
+    Ok((head, branch_ref, target))
+}
+
+const DIVERGED: &str = "The local clone has diverged from its upstream (a force push?). \
+                        Set GIT_FOLLOW_FORCE_PUSHES=true to reset to the upstream";
+
+/// What the next update would bring, without applying it. Only the
+/// remote-tracking reference moves.
+fn incoming(config: &GitConfig) -> Result<Option<Incoming>> {
+    if !config.work_dir.join(".git").exists() {
+        return Err(Error::Invalid(
+            "The repository has not been cloned yet; the first sync clones it and deploys nothing"
+                .into(),
+        ));
+    }
+    let repo = open(config)?;
+    let (head, _, target) = fetch_upstream(config, &repo)?;
+    let head_id = head.peel_to_commit().map_err(external)?.id();
+    if head_id == target.id() {
+        return Ok(None);
+    }
+    let (analysis, _) = repo.merge_analysis(&[&target]).map_err(external)?;
+    let rewritten = !analysis.is_fast_forward();
+    if rewritten && !config.follow_force_pushes {
+        if analysis.is_up_to_date() {
+            return Ok(None);
+        }
+        return Err(Error::Invalid(DIVERGED.into()));
+    }
+    let commit = repo.find_commit(target.id()).map_err(external)?;
+    let diff = repo
+        .diff_tree_to_tree(
+            Some(&head.peel_to_tree().map_err(external)?),
+            Some(&commit.tree().map_err(external)?),
+            None,
+        )
+        .map_err(external)?;
+    let changes = diff
+        .deltas()
+        .filter_map(|delta| {
+            let kind = match delta.status() {
+                git2::Delta::Added => ChangeKind::Added,
+                git2::Delta::Deleted => ChangeKind::Deleted,
+                _ => ChangeKind::Modified,
+            };
+            let path = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path())?;
+            Some((path.to_string_lossy().into_owned(), kind))
+        })
+        .collect();
+    Ok(Some(Incoming {
+        commit: Commit {
+            hash: commit.id().to_string(),
+            message: commit
+                .summary()
+                .unwrap_or_default()
+                .unwrap_or_default()
+                .to_string(),
+        },
+        changes,
+        rewritten,
+    }))
+}
+
+fn fast_forward(config: &GitConfig) -> Result<Update> {
+    let repo = open(config)?;
+    let (head, branch_ref, target) = fetch_upstream(config, &repo)?;
     let (analysis, _) = repo.merge_analysis(&[&target]).map_err(external)?;
     let head_id = head.peel_to_commit().map_err(external)?.id();
     if head_id == target.id() {
@@ -208,11 +281,7 @@ fn fast_forward(config: &GitConfig) -> Result<Update> {
         if analysis.is_up_to_date() {
             return Ok(Update::default());
         }
-        return Err(Error::Invalid(
-            "The local clone has diverged from its upstream (a force push?). \
-             Set GIT_FOLLOW_FORCE_PUSHES=true to reset to the upstream"
-                .into(),
-        ));
+        return Err(Error::Invalid(DIVERGED.into()));
     }
 
     let old_tree = head.peel_to_tree().map_err(external)?;
@@ -392,6 +461,10 @@ impl GitRepository for LibGit {
 
     async fn head(&self) -> Result<Commit> {
         self.run(head_commit).await
+    }
+
+    async fn incoming(&self) -> Result<Option<Incoming>> {
+        self.run(incoming).await
     }
 
     async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>> {

@@ -110,6 +110,7 @@ async fn everything_but_login_needs_a_session() {
         (Method::GET, "/api/v1/services/web/deploys"),
         (Method::GET, "/api/v1/services/web/diff"),
         (Method::POST, "/api/v1/sync"),
+        (Method::POST, "/api/v1/sync/preview"),
         (Method::POST, "/api/v1/system/prune"),
         (Method::POST, "/api/v1/services/web/deployments"),
         (Method::DELETE, "/api/v1/services/web/backups/x"),
@@ -943,4 +944,41 @@ async fn lists_the_services_with_a_newer_image() {
     let (status, body) = get(&app, &cookie, "/api/v1/images/updates").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!([{ "service": "web", "images": ["nginx:1"] }]));
+}
+
+#[tokio::test]
+async fn previews_a_sync_without_running_it() {
+    let world = World::default();
+    world.add_service("web", "a");
+    let app = app(&world);
+    let cookie = login(&app).await;
+
+    let (status, body) = post(&app, &cookie, "/api/v1/sync/preview").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["up_to_date"], true);
+    assert_eq!(body["services"], json!([]));
+
+    world.with(|s| {
+        s.incoming = Some(git_compose_application::ports::Incoming {
+            commit: git_compose_application::ports::Commit {
+                hash: "def456".into(),
+                message: "bump".into(),
+            },
+            changes: vec![(
+                "web/nginx.conf".into(),
+                git_compose_application::ports::ChangeKind::Modified,
+            )],
+            rewritten: false,
+        })
+    });
+    let (_, body) = post(&app, &cookie, "/api/v1/sync/preview").await;
+    assert_eq!(body["up_to_date"], false);
+    assert_eq!(body["from"]["hash"], "abc123");
+    assert_eq!(body["to"], json!({ "hash": "def456", "message": "bump" }));
+    assert_eq!(
+        body["services"],
+        json!([{ "name": "web", "action": "recreate", "files": ["web/nginx.conf"] }])
+    );
+    assert!(!world.happened("up "));
+    assert!(!world.happened("git update"));
 }

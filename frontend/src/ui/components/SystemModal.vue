@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { pruneAndMeasure } from '../../application/useCases'
 import { formatBytes } from '../../domain/format'
 import type { DiskUsage, PruneReport } from '../../domain/system'
+import { useDialog } from '../composables/useDialog'
 import { useGateways } from '../gateways'
 import { useNotificationStore } from '../stores/notifications'
 
@@ -19,37 +20,17 @@ const showConfirm = ref(false)
 const includeVolumes = ref(false)
 const dialog = ref<HTMLElement | null>(null)
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-let opener: HTMLElement | null = null
-
-/** Keeps Tab and Shift+Tab inside the dialog. */
-const trapTab = (event: KeyboardEvent) => {
-  const inside = Array.from(dialog.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
-  if (!dialog.value || inside.length === 0) {
-    event.preventDefault()
-    dialog.value?.focus()
-    return
-  }
-  const first = inside[0]
-  const last = inside[inside.length - 1]
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === dialog.value || !dialog.value.contains(active))) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && (active === last || !dialog.value.contains(active))) {
-    event.preventDefault()
-    first.focus()
-  }
-}
-
-const onKey = (event: KeyboardEvent) => {
-  if (event.key === 'Tab') return trapTab(event)
-  if (event.key !== 'Escape') return
-  // Escape backs out of the confirmation first.
-  if (showConfirm.value) showConfirm.value = false
-  else emit('close')
-}
-onUnmounted(() => window.removeEventListener('keydown', onKey))
+// Escape backs out of the confirmation first.
+useDialog(
+  () => props.isOpen,
+  dialog,
+  () => (showConfirm.value ? (showConfirm.value = false) : emit('close')),
+  () => {
+    report.value = null
+    showConfirm.value = false
+    void fetchUsage()
+  },
+)
 
 const fetchUsage = async () => {
   loading.value = true
@@ -83,22 +64,6 @@ const handlePrune = async () => {
   }
 }
 
-watch(() => props.isOpen, async (isOpen) => {
-  if (!isOpen) {
-    window.removeEventListener('keydown', onKey)
-    // Back to what opened the dialog.
-    opener?.focus()
-    opener = null
-    return
-  }
-  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  window.addEventListener('keydown', onKey)
-  await nextTick()
-  dialog.value?.focus()
-  report.value = null
-  showConfirm.value = false
-  fetchUsage()
-})
 </script>
 
 <template>
