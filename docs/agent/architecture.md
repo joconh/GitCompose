@@ -4,7 +4,7 @@ For the code layout, see [Code architecture](../architecture/hexagonal.md).
 
 ## Sync
 
-Every `POLL_INTERVAL` seconds, and on **Force Sync**:
+Every `POLL_INTERVAL` seconds, and on **Force Sync** (**Preview** fetches and lists what the next sync would deploy, without applying it):
 
 1. Clone the repository if the work directory has none. Nothing is deployed.
 2. Otherwise fetch and fast-forward. A diverged clone (after a force push) is reported, never merged, unless

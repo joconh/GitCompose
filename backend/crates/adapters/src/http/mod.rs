@@ -100,6 +100,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/session", get(auth::check).delete(auth::logout))
         .route("/status", get(handlers::status))
         .route("/sync", post(handlers::sync))
+        .route("/sync/preview", post(handlers::sync_preview))
         .route("/services", get(handlers::services))
         .route("/sync/services", get(handlers::service_sync))
         .route("/images/updates", get(handlers::image_updates))
@@ -168,6 +169,7 @@ pub fn router(state: ApiState) -> Router {
         metrics::scrape,
         handlers::status,
         handlers::sync,
+        handlers::sync_preview,
         handlers::services,
         handlers::service_sync,
         handlers::image_updates,

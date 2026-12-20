@@ -29,7 +29,7 @@ pub use operate::ContainerOperator;
 pub use prune::Pruner;
 pub use rollback::Rollbacks;
 pub use status::{ServiceSync, SyncStatuses};
-pub use sync::{SyncStatus, Synchronizer};
+pub use sync::{Outcome, Plan, PlannedService, SyncStatus, Synchronizer};
 
 use ports::{ServiceCatalog, ServiceDefinition};
 

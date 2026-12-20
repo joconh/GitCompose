@@ -3,7 +3,7 @@ import type { Gateways } from '../../application/ports'
 import type { Deploy } from '../../domain/deploy'
 import { parseActionColor, type ActionRun } from '../../domain/action'
 import { parseChange } from '../../domain/diff'
-import { parseSyncPolicy, parseSyncState } from '../../domain/sync'
+import { parsePlannedAction, parseSyncPolicy, parseSyncState } from '../../domain/sync'
 import type { components } from './schema'
 
 type Dto = components['schemas']
@@ -88,6 +88,16 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
       },
       async sync() {
         await call(http.post(`${ROOT}/sync`))
+      },
+      async previewSync() {
+        const dto = await call<Dto['SyncPreviewDto']>(http.post(`${ROOT}/sync/preview`))
+        return {
+          upToDate: dto.up_to_date,
+          from: dto.from ?? null,
+          to: dto.to ?? null,
+          rewritten: dto.rewritten,
+          services: dto.services.map((s) => ({ name: s.name, action: parsePlannedAction(s.action), files: s.files })),
+        }
       },
       async deploy(name) {
         await call(http.post(`${serviceUrl(name)}/deployments`))

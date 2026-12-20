@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use git_compose_adapters::git::{GitConfig, LibGit};
-use git_compose_application::ports::GitRepository;
+use git_compose_application::ports::{ChangeKind, GitRepository};
 use git2::{Repository, Signature};
 use tempfile::TempDir;
 
@@ -405,4 +405,56 @@ async fn exporting_an_unknown_commit_or_directory_is_an_error_and_leaves_dest_al
     );
     assert!(f.agent.export(&head, "missing", dest_str).await.is_err());
     assert_eq!(fs::read_to_string(dest.join("keep.txt")).unwrap(), "kept");
+}
+
+#[tokio::test]
+async fn previews_what_an_update_would_bring_without_applying_it() {
+    let f = fixture();
+    assert!(
+        f.agent
+            .incoming()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("not been cloned")
+    );
+    f.agent.ensure_cloned().await.unwrap();
+    assert!(f.agent.incoming().await.unwrap().is_none());
+
+    commit(&f.author, "web/docker-compose.yml", "v2", "bump web");
+    commit(&f.author, "db/docker-compose.yml", "new", "add db");
+    push(&f.author);
+    let before = f.agent.head().await.unwrap();
+
+    let incoming = f.agent.incoming().await.unwrap().unwrap();
+    assert_eq!(incoming.commit.message, "add db");
+    assert!(!incoming.rewritten);
+    let mut changes = incoming.changes;
+    changes.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        changes,
+        [
+            ("db/docker-compose.yml".to_string(), ChangeKind::Added),
+            ("web/docker-compose.yml".to_string(), ChangeKind::Modified),
+        ]
+    );
+    // Nothing moved: not the branch, not the files.
+    assert_eq!(f.agent.head().await.unwrap(), before);
+    let content = fs::read_to_string(f.root.path().join("work/web/docker-compose.yml")).unwrap();
+    assert_eq!(content, "v1");
+    assert!(!f.root.path().join("work/db").exists());
+    // And the real update still finds the same files.
+    assert_eq!(f.agent.update().await.unwrap().changed_files.len(), 2);
+}
+
+#[tokio::test]
+async fn a_preview_of_a_diverged_clone_says_so() {
+    let f = fixture();
+    f.agent.ensure_cloned().await.unwrap();
+    let local = Repository::open(f.root.path().join("work")).unwrap();
+    commit(&local, "local.txt", "x", "local only");
+    commit(&f.author, "remote.txt", "y", "remote only");
+    push(&f.author);
+    let error = f.agent.incoming().await.unwrap_err();
+    assert!(error.to_string().contains("diverged"), "{error}");
 }

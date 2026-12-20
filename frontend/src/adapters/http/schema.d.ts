@@ -353,6 +353,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetches and says what a sync would do. Deploys nothing and moves nothing. */
+        post: operations["sync_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/services": {
         parameters: {
             query?: never;
@@ -508,6 +525,16 @@ export interface components {
             images: string[];
             service: string;
         };
+        PlannedServiceDto: {
+            /**
+             * @description `deploy`, `recreate` (a mounted file changed), `new`, `removed`,
+             *     `held_manual` or `held_paused`. Only the first two and `new` deploy.
+             */
+            action: string;
+            /** @description The changed files that concern the service. */
+            files: string[];
+            name: string;
+        };
         PruneDto: {
             /** Format: int64 */
             build_cache_bytes: number;
@@ -572,6 +599,16 @@ export interface components {
             last_sync?: string | null;
             /** @description Version of the agent. */
             version: string;
+        };
+        /** @description What the next sync would do. Nothing has been changed. */
+        SyncPreviewDto: {
+            from?: components["schemas"]["CommitDto"] | null;
+            /** @description The upstream was rewritten: the clone would be reset to it. */
+            rewritten: boolean;
+            services: components["schemas"]["PlannedServiceDto"][];
+            to?: components["schemas"]["CommitDto"] | null;
+            /** @description Git has nothing new. */
+            up_to_date: boolean;
         };
         UsageDto: {
             /** Format: int64 */
@@ -1202,6 +1239,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusDto"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sync_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPreviewDto"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             502: {

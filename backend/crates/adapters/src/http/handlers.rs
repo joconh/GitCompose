@@ -52,6 +52,13 @@ pub async fn sync(State(state): State<ApiState>) -> Response<StatusDto> {
     .await
 }
 
+/// Fetches and says what a sync would do. Deploys nothing and moves nothing.
+#[utoipa::path(post, path = "/api/v1/sync/preview",
+    responses((status = 200, body = SyncPreviewDto), (status = 422, body = ErrorBody), (status = 502, body = ErrorBody)))]
+pub async fn sync_preview(State(state): State<ApiState>) -> Response<SyncPreviewDto> {
+    Ok(Json(state.sync.preview().await?.into()))
+}
+
 #[utoipa::path(get, path = "/api/v1/services", responses((status = 200, body = Vec<ServiceDto>)))]
 pub async fn services(State(state): State<ApiState>) -> Response<Vec<ServiceDto>> {
     Ok(each(state.inspector.services().await?))

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatDateTime } from '../../domain/format'
+import { ref } from 'vue'
 import { useStatusStore } from '../stores/status'
+import SyncPreviewModal from './SyncPreviewModal.vue'
 
 const store = useStatusStore()
+const showPreview = ref(false)
 const statusColor = computed(() => (store.system.isRunning ? 'bg-green-500' : 'bg-gray-500'))
 const formattedDate = computed(() => formatDateTime(store.system.lastSync, 'long', 'Never'))
 </script>
@@ -35,14 +38,22 @@ const formattedDate = computed(() => formatDateTime(store.system.lastSync, 'long
     </div>
 
     <!-- Action Button -->
-    <div class="w-full md:w-auto md:ml-auto">
+    <div class="w-full md:w-auto md:ml-auto flex gap-2">
+      <button
+        @click="showPreview = true"
+        class="flex-1 md:flex-none px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm font-medium transition"
+        title="Show what the next sync would deploy, without deploying"
+      >
+        Preview
+      </button>
       <button 
         @click="store.triggerSync()" 
         :disabled="store.syncing"
-        class="w-full md:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed"
+        class="flex-1 md:flex-none px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {{ store.syncing ? 'Syncing...' : 'Force Sync' }}
       </button>
     </div>
+    <SyncPreviewModal :isOpen="showPreview" @close="showPreview = false" />
   </div>
 </template>

@@ -27,6 +27,23 @@ pub struct Update {
     pub changed_files: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Added,
+    Modified,
+    Deleted,
+}
+
+/// What the next update would bring in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Incoming {
+    /// The commit the branch would move to.
+    pub commit: Commit,
+    pub changes: Vec<(String, ChangeKind)>,
+    /// The upstream was rewritten, not just extended.
+    pub rewritten: bool,
+}
+
 #[async_trait]
 pub trait GitRepository: Send + Sync {
     /// Clones the repository if it is not there yet. True if it just did.
@@ -34,6 +51,9 @@ pub trait GitRepository: Send + Sync {
     /// Fetches and fast-forwards. Fails rather than merging.
     async fn update(&self) -> Result<Update>;
     async fn head(&self) -> Result<Commit>;
+    /// Fetches and says what an update would bring in, without applying it.
+    /// `None` if there is nothing new.
+    async fn incoming(&self) -> Result<Option<Incoming>>;
     /// Paths that differ between two commits, relative to the repository root.
     async fn changed_between(&self, from: &str, to: &str) -> Result<Vec<String>>;
     /// Writes the files of `directory` as they were at `commit` into `dest`,

@@ -6,7 +6,7 @@ import type { Container, ContainerAction } from '../domain/container'
 import type { SecretAudit } from '../domain/secret'
 import type { Service } from '../domain/service'
 import type { ContainerStats } from '../domain/stats'
-import type { ServiceSync } from '../domain/sync'
+import type { ServiceSync, SyncPreview } from '../domain/sync'
 import type { DiskUsage, PruneReport, SystemStatus } from '../domain/system'
 
 export interface ServiceGateway {
@@ -17,6 +17,8 @@ export interface ServiceGateway {
   /** Image references with a newer digest in the registry, by service name. */
   listImageUpdates(): Promise<Record<string, string[]>>
   sync(): Promise<void>
+  /** Fetches and says what a sync would do, without doing it. */
+  previewSync(): Promise<SyncPreview>
   deploy(name: string): Promise<void>
   /** Deploys the files of an earlier successful deploy and holds the service there. */
   rollback(name: string, commit: string): Promise<void>

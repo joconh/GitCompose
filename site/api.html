@@ -39,6 +39,7 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>POST</code>, <code>GET</code>, <code>DELETE /session</code></td><td>Log in, check, log out</td></tr>
 <tr><td><code>GET /status</code></td><td>Agent version, last sync and commit</td></tr>
 <tr><td><code>POST /sync</code></td><td>Sync now</td></tr>
+<tr><td><code>POST /sync/preview</code></td><td>Fetches and says what a sync would do, without doing it: <code>{up_to_date, from, to, rewritten, services: [{name, action, files}]}</code>. <code>action</code> is <code>deploy</code>, <code>recreate</code>, <code>new</code>, <code>removed</code>, <code>held_manual</code> or <code>held_paused</code>. Moves neither the branch nor the files; <code>422</code> if the repository is not cloned yet or has diverged</td></tr>
 <tr><td><code>GET /metrics</code></td><td>Prometheus text format. Needs no session, only <code>Authorization: Bearer &lt;METRICS_TOKEN&gt;</code>, and exists only when <code>METRICS_TOKEN</code> is set. See <a href="operations.html#monitoring">Operations</a></td></tr>
 <tr><td><code>POST /webhook</code> </td><td>Push webhook from GitHub, Gitea or GitLab. Needs no session, only a signed body or secret token, and exists only when <code>WEBHOOK_SECRET</code> is set. Answers <code>202</code> at once, <code>401</code> for a bad signature</td></tr>
 <tr><td><code>GET /services</code></td><td>Services and their container state</td></tr>

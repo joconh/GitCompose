@@ -26,6 +26,7 @@ curl -b jar http://localhost:8000/api/v1/services
 | `POST`, `GET`, `DELETE /session` | Log in, check, log out |
 | `GET /status` | Agent version, last sync and commit |
 | `POST /sync` | Sync now |
+| `POST /sync/preview` | Fetches and says what a sync would do, without doing it: `{up_to_date, from, to, rewritten, services: [{name, action, files}]}`. `action` is `deploy`, `recreate`, `new`, `removed`, `held_manual` or `held_paused`. Moves neither the branch nor the files; `422` if the repository is not cloned yet or has diverged |
 | `GET /metrics` | Prometheus text format; needs no session, only `Authorization: Bearer <METRICS_TOKEN>`, and exists only when `METRICS_TOKEN` is set |
 | `POST /webhook` | Push webhook from the Git host; needs no session, only a signed body, and exists only when `WEBHOOK_SECRET` is set. Answers `202` at once, `401` for a bad signature |
 | `GET /services` | Services and their container state |

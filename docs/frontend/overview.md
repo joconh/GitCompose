@@ -18,7 +18,7 @@ Components get adapters through `useGateways()`, so tests pass in-memory fakes
 
 ## Pages
 
-- `/`: status, service list with search, filters and sorting, maintenance.
+- `/`: status with **Force Sync** and **Preview** (what the next sync would deploy, without deploying), service list with search, filters and sorting, maintenance.
 - `/service/:name`: tabs for containers, secrets, backups (only with migrations
   enabled), actions (only if the service has an `actions.yml`), files and logs (the logs have a **Text view** for screen readers, selection and search).
 
