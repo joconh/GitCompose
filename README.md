@@ -37,6 +37,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Adding a service](./docs/guides/adding-service.md)
 - [Secrets in Git with SOPS](./docs/guides/secrets-in-git.md)
 - [Notifications](./docs/guides/notifications.md)
+- [Keeping images up to date](./docs/guides/keeping-images-updated.md) (Renovate, Dependabot, Diun)
 - [Custom actions](./docs/guides/custom-actions.md)
 - [Database migrations](./docs/guides/database-migrations.md)
 - [Reverse proxy](./docs/guides/reverse-proxy.md)
