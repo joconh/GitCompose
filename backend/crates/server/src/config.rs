@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use git_compose_adapters::bitwarden::BitwardenConfig;
 use git_compose_adapters::http::{MIN_METRICS_TOKEN, MIN_SECRET};
+use git_compose_adapters::notify::Format;
 
 pub struct Config {
     pub repo_url: Option<String>,
@@ -22,6 +23,9 @@ pub struct Config {
     pub bitwarden: BitwardenConfig,
     pub telegram_token: Option<String>,
     pub telegram_chat: Option<String>,
+    /// Where to also send notifications, and in what shape.
+    pub notify_url: Option<String>,
+    pub notify_format: Format,
     pub admin_token: String,
     /// Turns on the push webhook; it is off without one.
     pub webhook_secret: Option<String>,
@@ -61,6 +65,14 @@ impl Config {
                 "METRICS_TOKEN must have at least {MIN_METRICS_TOKEN} characters. Try: openssl rand -hex 32"
             ));
         }
+        let notify_url = get("NOTIFY_URL");
+        if notify_url
+            .as_deref()
+            .is_some_and(|u| !u.starts_with("http://") && !u.starts_with("https://"))
+        {
+            return Err("NOTIFY_URL must start with http:// or https://".into());
+        }
+        let notify_format = get("NOTIFY_FORMAT").map_or(Ok(Format::Json), |f| f.parse())?;
         let work_dir = get("WORK_DIR").map_or_else(|| "/data".into(), PathBuf::from);
         Ok(Self {
             repo_url: get("GIT_REPO_URL"),
@@ -86,6 +98,8 @@ impl Config {
             },
             telegram_token: get("TELEGRAM_BOT_TOKEN"),
             telegram_chat: get("TELEGRAM_CHAT_ID"),
+            notify_url,
+            notify_format,
             admin_token: admin_token(get("ADMIN_TOKEN"))?,
             webhook_secret,
             metrics_token,
@@ -197,6 +211,22 @@ mod tests {
         assert!(config.bitwarden.insecure_tls);
         assert_eq!(config.telegram_token.as_deref(), Some("bot"));
         assert_eq!(config.telegram_chat.as_deref(), Some("chat"));
+    }
+
+    #[test]
+    fn the_notification_url_and_format_are_checked() {
+        let config = read(&[("ADMIN_TOKEN", TOKEN)]).unwrap();
+        assert_eq!(config.notify_url, None);
+        assert_eq!(config.notify_format, Format::Json);
+        let set = read(&[
+            ("ADMIN_TOKEN", TOKEN),
+            ("NOTIFY_URL", "https://ntfy.sh/topic"),
+            ("NOTIFY_FORMAT", "ntfy"),
+        ])
+        .unwrap();
+        assert_eq!(set.notify_format, Format::Ntfy);
+        assert!(read(&[("ADMIN_TOKEN", TOKEN), ("NOTIFY_URL", "ntfy.sh/x")]).is_err());
+        assert!(read(&[("ADMIN_TOKEN", TOKEN), ("NOTIFY_FORMAT", "teams")]).is_err());
     }
 
     #[test]

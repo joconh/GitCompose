@@ -89,6 +89,7 @@ Needed before the sync status can be trusted.
 - [x] System prune waits for running deploys and migrations, and holds back new ones until it is done
 - [x] Signing out, or a session expiring, closes the log and stats streams it opened (checked every second)
 - [x] Dashboard: the maintenance dialog keeps Tab inside it and returns focus when it closes; the logs have a **Text view** (plain text, no colour codes, last 1000 lines) for screen readers, selection and search
+- [x] `NOTIFY_URL` sends notifications to Slack, Discord, ntfy, Gotify or any JSON receiver, next to Telegram ([guide](./docs/guides/notifications.md))
 - [x] `*.sops.env` files (SOPS, age) in a service directory are decrypted at deploy time and passed to Compose as variables ([guide](./docs/guides/secrets-in-git.md))
 
 ## Later

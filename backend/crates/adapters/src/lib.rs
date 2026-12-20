@@ -7,6 +7,7 @@ pub mod compose;
 pub mod docker;
 pub mod git;
 pub mod http;
+pub mod notify;
 pub mod shell;
 pub mod sops;
 pub mod store;

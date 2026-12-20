@@ -13,7 +13,7 @@ changed and shows the result in a web dashboard.
 - **PostgreSQL major upgrades and downgrades**: dump and restore into a new
   server, keeping the old data directory as a backup. See the
   [migration guide](./docs/guides/database-migrations.md), including its limits.
-- **Notifications** through Telegram.
+- **Notifications** through Telegram, and [Slack, Discord, ntfy, Gotify or a URL of your own](./docs/guides/notifications.md).
 - **Maintenance**: Docker disk usage and pruning.
 
 > **Security.** The agent controls Docker through the Docker socket, which is
@@ -36,6 +36,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Quickstart](./docs/guides/quickstart.md)
 - [Adding a service](./docs/guides/adding-service.md)
 - [Secrets in Git with SOPS](./docs/guides/secrets-in-git.md)
+- [Notifications](./docs/guides/notifications.md)
 - [Custom actions](./docs/guides/custom-actions.md)
 - [Database migrations](./docs/guides/database-migrations.md)
 - [Reverse proxy](./docs/guides/reverse-proxy.md)
