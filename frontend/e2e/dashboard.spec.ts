@@ -11,6 +11,7 @@ async function stubApi(page: Page, { loggedIn = true } = {}) {
       id: 'abc', name: 'web-1', status: 'running', state: 'running', uptime: '5m', image: 'nginx:1',
       ports: '80/tcp', created: '', migration_enabled: false,
     }],
+    '/api/v1/auth/config': { users: false, password_login: true, oidc: null },
     '/api/v1/services/web/actions': [],
     '/api/v1/system/usage': {
       images: { count: 1, bytes: 2048 }, containers: { count: 0, bytes: 0 }, volumes: { count: 0, bytes: 0 },
@@ -21,8 +22,13 @@ async function stubApi(page: Page, { loggedIn = true } = {}) {
     const method = route.request().method()
     calls.push(`${method} ${path}`)
     if (path === '/api/v1/session') {
-      if (method === 'POST') session = true
-      return route.fulfill({ status: session ? 204 : 401 })
+      if (method === 'POST') {
+        session = true
+        return route.fulfill({ status: 204 })
+      }
+      return session
+        ? route.fulfill({ json: { username: 'tester', role: 'admin', source: 'token', must_change: false } })
+        : route.fulfill({ status: 401 })
     }
     await route.fulfill({ json: responses[path] ?? {} })
   })

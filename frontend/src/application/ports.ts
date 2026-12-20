@@ -1,3 +1,4 @@
+import type { Account, AuditEntry, AuthOptions, Credentials, Role, Who } from '../domain/account'
 import type { ActionRun, ServiceAction } from '../domain/action'
 import type { Backup } from '../domain/backup'
 import type { Deploy } from '../domain/deploy'
@@ -61,9 +62,27 @@ export interface SystemGateway {
 }
 
 export interface AuthGateway {
-  hasSession(): Promise<boolean>
-  login(token: string): Promise<void>
+  /** Who is signed in, or null without a session. */
+  whoAmI(): Promise<Who | null>
+  /** What the sign-in page offers. Needs no session. */
+  options(): Promise<AuthOptions>
+  login(credentials: Credentials): Promise<void>
   logout(): Promise<void>
+  /** Your own password. */
+  changePassword(current: string, replacement: string): Promise<void>
+}
+
+/** Administrators only. */
+export interface AccountGateway {
+  list(): Promise<Account[]>
+  /** The password is temporary: the person must replace it when they sign in. */
+  create(username: string, password: string, role: Role): Promise<Account>
+  update(id: number, change: { role?: Role; disabled?: boolean }): Promise<Account>
+  remove(id: number): Promise<void>
+  /** A temporary password; the person is signed out and must replace it. */
+  resetPassword(id: number, password: string): Promise<void>
+  /** Newest first. */
+  audit(): Promise<AuditEntry[]>
 }
 
 export interface Subscription {
@@ -87,6 +106,7 @@ export interface StatsStream {
 
 export interface Gateways {
   auth: AuthGateway
+  accounts: AccountGateway
   services: ServiceGateway
   inspector: ServiceInspector
   containers: ContainerControl

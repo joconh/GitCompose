@@ -16,6 +16,7 @@ mod prune;
 mod rollback;
 mod status;
 mod sync;
+mod users;
 
 pub use actions::ActionRunner;
 pub use backups::{Backup, Backups};
@@ -30,6 +31,7 @@ pub use prune::Pruner;
 pub use rollback::Rollbacks;
 pub use status::{ServiceSync, SyncStatuses};
 pub use sync::{Outcome, Plan, PlannedService, SyncStatus, Synchronizer};
+pub use users::{Audit, MIN_PASSWORD_LENGTH, Users};
 
 use ports::{ServiceCatalog, ServiceDefinition};
 

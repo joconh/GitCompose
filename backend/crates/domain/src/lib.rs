@@ -16,3 +16,4 @@ pub mod service;
 pub mod stats;
 pub mod system;
 pub mod uptime;
+pub mod user;

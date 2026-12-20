@@ -411,3 +411,67 @@ pub trait RetryQueue: Send + Sync {
 pub trait Clock: Send + Sync {
     fn now(&self) -> DateTime<Utc>;
 }
+
+/// A user to be stored.
+#[derive(Debug, Clone)]
+pub struct NewUser {
+    pub username: String,
+    pub role: git_compose_domain::user::Role,
+    pub source: git_compose_domain::user::Source,
+    /// Only for local users.
+    pub password_hash: Option<String>,
+    /// The identity provider's id for the person, for OIDC users.
+    pub oidc_subject: Option<String>,
+    pub email: Option<String>,
+    pub must_change: bool,
+}
+
+#[async_trait]
+pub trait UserStore: Send + Sync {
+    /// `Error::Invalid` if the username is taken (names compare without case).
+    async fn create(
+        &self,
+        user: &NewUser,
+        at: DateTime<Utc>,
+    ) -> Result<git_compose_domain::user::User>;
+    async fn get(&self, id: i64) -> Result<Option<git_compose_domain::user::User>>;
+    /// The user and the hash of the password, if it has one.
+    async fn find(
+        &self,
+        username: &str,
+    ) -> Result<Option<(git_compose_domain::user::User, Option<String>)>>;
+    async fn find_subject(&self, subject: &str) -> Result<Option<git_compose_domain::user::User>>;
+    async fn list(&self) -> Result<Vec<git_compose_domain::user::User>>;
+    async fn set_role(&self, id: i64, role: git_compose_domain::user::Role) -> Result<()>;
+    async fn set_email(&self, id: i64, email: Option<&str>) -> Result<()>;
+    async fn set_disabled(&self, id: i64, disabled: bool) -> Result<()>;
+    async fn set_password(&self, id: i64, hash: &str, must_change: bool) -> Result<()>;
+    async fn delete(&self, id: i64) -> Result<()>;
+    async fn touch_login(&self, id: i64, at: DateTime<Utc>) -> Result<()>;
+    /// Enabled administrators, to keep the last one.
+    async fn enabled_admins(&self) -> Result<usize>;
+}
+
+#[async_trait]
+pub trait PasswordHasher: Send + Sync {
+    async fn hash(&self, password: &str) -> Result<String>;
+    async fn verify(&self, password: &str, hash: &str) -> bool;
+}
+
+/// Something someone did, kept for the administrators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditEntry {
+    pub at: DateTime<Utc>,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    /// `ok` or `failed`.
+    pub outcome: String,
+}
+
+#[async_trait]
+pub trait AuditLog: Send + Sync {
+    async fn record(&self, entry: &AuditEntry) -> Result<()>;
+    /// Newest first.
+    async fn recent(&self, limit: usize) -> Result<Vec<AuditEntry>>;
+}

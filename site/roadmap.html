@@ -16,13 +16,13 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html" aria-current="page">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="users.html">Users</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html" aria-current="page">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#r11">1.1: CI and releases released</a></li><li><a href="#r12">1.2: reliable deploys released in 1.2.0</a></li><li><a href="#r13">1.3: see the state released in 1.3.0</a></li><li><a href="#r14">1.4: control released in 1.3.0</a></li><li><a href="#r14b">1.3.2 and 1.4: hardening</a></li><li><a href="#next">Next release</a></li><li><a href="#later">Later</a></li><li><a href="#not-planned">Not planned</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#r11">1.1: CI and releases released</a></li><li><a href="#r12">1.2: reliable deploys released in 1.2.0</a></li><li><a href="#r13">1.3: see the state released in 1.3.0</a></li><li><a href="#r14">1.4: control released in 1.3.0</a></li><li><a href="#r14b">1.3.2 and 1.4: hardening</a></li><li><a href="#r15">1.5: users</a></li><li><a href="#later">Later</a></li><li><a href="#not-planned">Not planned</a></li></ul></aside><article class="doc">
 <h1>Roadmap</h1>
 <p class="lead">git-compose aims to be Argo CD for Docker Compose: a small agent for a single Docker host. Milestones are in order; each ships as a minor version.</p>
-<p>The version released today is <strong>1.4.0</strong>. It contains milestones 1.2 to 1.4 and the hardening work of 1.3.2 and 1.4. SOPS secrets and the new notification channels are on <code>main</code> and ship next. The always-current list, with the reasons, is <a href="https://github.com/joconh/GitCompose/blob/main/ROADMAP.md">ROADMAP.md</a>.</p>
+<p>The version released today is <strong>1.5.0</strong>. It contains milestones 1.2 to 1.5, with the hardening work of 1.3.2 and 1.4 and, new in 1.5, users, roles and OIDC. The always-current list, with the reasons, is <a href="https://github.com/joconh/GitCompose/blob/main/ROADMAP.md">ROADMAP.md</a>.</p>
 <div class="roadmap">
 <h2 id="r11">1.1: CI and releases <span class="badge ok">released</span></h2>
 <ul><li class="done">Tests gate publishing; browser and Docker tests run in CI</li><li class="done">One version number; tags publish numbered images</li><li class="done">Docker Compose pinned by checksum; dependency and vulnerability checks</li><li class="done">Health endpoint, Docker health check and the version in the dashboard</li></ul>
@@ -46,20 +46,21 @@
 <li class="done">Project names follow Compose; a migration stops every container of the project; a system prune waits for deploys</li>
 <li class="done">Dashboard: reconnecting log streams, a banner when the agent stops answering, a labelled maintenance dialog</li>
 </ul>
-<h2 id="next">Next release <span class="badge info">on main</span></h2>
+<h2 id="r15">1.5: users <span class="badge ok">released in 1.5.0</span></h2>
 <ul>
+<li class="done">Users and roles: local accounts, the roles viewer, operator and admin, enforced on every route, and an audit log</li>
+<li class="done">Sign-in through OIDC, with the role taken from the person's groups</li>
 <li class="done">Secrets encrypted in Git with SOPS and age (<code>*.sops.env</code>)</li>
 <li class="done">Notifications to Slack, Discord, ntfy, Gotify or any JSON receiver, next to Telegram</li>
-<li class="done">Signing out closes the log and stats streams it opened</li>
-<li class="done">Dashboard: the maintenance dialog traps focus; a plain Text view of the logs for screen readers</li>
-<li class="done">Recipes for Renovate, Dependabot and Diun</li>
 <li class="done">A preview that shows what a sync would deploy, without deploying</li>
+<li class="done">Signing out closes the log and stats streams; a Text view of the logs; a maintenance dialog that traps focus</li>
+<li class="done">Recipes for Renovate, Dependabot and Diun</li>
 </ul>
 <h2 id="later">Later</h2>
 <ul><li class="todo">Scheduled PostgreSQL backups with retention and restore</li><li class="todo">Run as a non-root user</li><li class="todo">Security: SSH host keys verified by default</li></ul>
 </div>
 <h2 id="not-planned">Not planned</h2>
-<p>Multiple hosts, user accounts and roles, and secret stores other than Bitwarden, Vaultwarden and SOPS with age. Ideas and pull requests for these are welcome in the <a href="https://github.com/joconh/GitCompose/issues">issues</a>, but they are not on the plan.</p>
+<p>Multiple hosts, per-service permissions, and secret stores other than Bitwarden, Vaultwarden and SOPS with age. Ideas and pull requests for these are welcome in the <a href="https://github.com/joconh/GitCompose/issues">issues</a>, but they are not on the plan.</p>
 </article></div></main>
 </div>
 <footer><div class="bar">

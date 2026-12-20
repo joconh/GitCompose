@@ -9,8 +9,9 @@ const notifications = useNotificationStore()
     <div
       v-for="message in notifications.messages"
       :key="message.id"
-      role="alert"
-      class="flex items-center gap-4 rounded border border-red-500/50 bg-gray-800 px-4 py-3 text-sm text-red-300 shadow-lg"
+      :role="message.kind === 'error' ? 'alert' : 'status'"
+      :class="message.kind === 'error' ? 'border-red-500/50 text-red-300' : 'border-green-500/50 text-green-300'"
+      class="flex items-center gap-4 rounded border bg-gray-800 px-4 py-3 text-sm shadow-lg"
     >
       <span>{{ message.text }}</span>
       <button class="text-gray-400 hover:text-white" aria-label="Dismiss" @click="notifications.dismiss(message.id)">

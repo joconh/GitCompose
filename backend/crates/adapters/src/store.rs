@@ -9,11 +9,12 @@ use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::error::{Error, Result};
 use git_compose_application::ports::{
-    ActionLog, DeployHistory, DeployedCompose, DeployedComposes, Pause, Pauses, PendingRetry,
-    RetryQueue, UserStops,
+    ActionLog, AuditEntry, AuditLog, DeployHistory, DeployedCompose, DeployedComposes, NewUser,
+    Pause, Pauses, PendingRetry, RetryQueue, UserStops, UserStore,
 };
 use git_compose_domain::actions::{ActionRun, Outcome as ActionOutcome};
 use git_compose_domain::deploy::{DeployRecord, Outcome, Trigger};
+use git_compose_domain::user::{Role, Source, User};
 use rusqlite::types::Type;
 use rusqlite::{Connection, params};
 
@@ -77,7 +78,33 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX action_runs_by_service ON action_runs (service, id);
 ",
+    "
+    CREATE TABLE users (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT,
+        role          TEXT NOT NULL,
+        source        TEXT NOT NULL,
+        oidc_subject  TEXT UNIQUE,
+        email         TEXT,
+        disabled      INTEGER NOT NULL DEFAULT 0,
+        must_change   INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL,
+        last_login    TEXT
+    );
+    CREATE TABLE audit (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        at      TEXT NOT NULL,
+        actor   TEXT NOT NULL,
+        action  TEXT NOT NULL,
+        target  TEXT NOT NULL,
+        outcome TEXT NOT NULL
+    );
+",
 ];
+
+/// Audit entries kept.
+const AUDIT_KEPT: i64 = 10_000;
 
 pub struct SqliteStore {
     connection: Arc<Mutex<Connection>>,
@@ -529,6 +556,259 @@ impl ActionLog for SqliteStore {
                 })
             })?;
             rows.collect()
+        })
+        .await
+    }
+}
+
+const USER_COLUMNS: &str = "id, username, role, source, email, disabled, must_change, created_at, last_login, password_hash";
+
+fn user_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<(User, Option<String>)> {
+    let role: String = row.get(2)?;
+    let source: String = row.get(3)?;
+    let last_login: Option<String> = row.get(8)?;
+    let created: String = row.get(7)?;
+    let user = User {
+        id: row.get(0)?,
+        username: row.get(1)?,
+        role: Role::parse(&role).ok_or_else(|| conversion(format!("unknown role {role}")))?,
+        source: Source::parse(&source)
+            .ok_or_else(|| conversion(format!("unknown source {source}")))?,
+        email: row.get(4)?,
+        disabled: row.get::<_, i64>(5)? != 0,
+        must_change: row.get::<_, i64>(6)? != 0,
+        created_at: time(&created)?,
+        last_login: last_login.as_deref().map(time).transpose()?,
+    };
+    Ok((user, row.get(9)?))
+}
+
+fn is_taken(error: &rusqlite::Error) -> bool {
+    matches!(
+        error,
+        rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::ConstraintViolation
+    )
+}
+
+#[async_trait]
+impl UserStore for SqliteStore {
+    async fn create(&self, user: &NewUser, at: DateTime<Utc>) -> Result<User> {
+        let user = user.clone();
+        let created = self
+            .with(move |connection| {
+                let inserted = connection.execute(
+                    "INSERT INTO users
+                        (username, password_hash, role, source, oidc_subject, email, must_change, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        user.username,
+                        user.password_hash,
+                        user.role.as_str(),
+                        user.source.as_str(),
+                        user.oidc_subject,
+                        user.email,
+                        i64::from(user.must_change),
+                        text(at),
+                    ],
+                );
+                match inserted {
+                    Ok(_) => {
+                        let id = connection.last_insert_rowid();
+                        connection
+                            .query_row(
+                                &format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?1"),
+                                [id],
+                                user_of,
+                            )
+                            .map(|(user, _)| Some(user))
+                    }
+                    Err(error) if is_taken(&error) => Ok(None),
+                    Err(error) => Err(error),
+                }
+            })
+            .await?;
+        created.ok_or_else(|| Error::Invalid("That username is taken".into()))
+    }
+
+    async fn get(&self, id: i64) -> Result<Option<User>> {
+        self.with(move |connection| {
+            connection
+                .query_row(
+                    &format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?1"),
+                    [id],
+                    user_of,
+                )
+                .map(|(user, _)| Some(user))
+                .or_else(none_if_missing)
+        })
+        .await
+    }
+
+    async fn find(&self, username: &str) -> Result<Option<(User, Option<String>)>> {
+        let username = username.to_string();
+        self.with(move |connection| {
+            connection
+                .query_row(
+                    &format!("SELECT {USER_COLUMNS} FROM users WHERE username = ?1"),
+                    [username],
+                    user_of,
+                )
+                .map(Some)
+                .or_else(none_if_missing)
+        })
+        .await
+    }
+
+    async fn find_subject(&self, subject: &str) -> Result<Option<User>> {
+        let subject = subject.to_string();
+        self.with(move |connection| {
+            connection
+                .query_row(
+                    &format!("SELECT {USER_COLUMNS} FROM users WHERE oidc_subject = ?1"),
+                    [subject],
+                    user_of,
+                )
+                .map(|(user, _)| Some(user))
+                .or_else(none_if_missing)
+        })
+        .await
+    }
+
+    async fn list(&self) -> Result<Vec<User>> {
+        self.with(|connection| {
+            let mut statement = connection.prepare(&format!(
+                "SELECT {USER_COLUMNS} FROM users ORDER BY username COLLATE NOCASE"
+            ))?;
+            statement
+                .query_map([], user_of)?
+                .map(|row| row.map(|(user, _)| user))
+                .collect()
+        })
+        .await
+    }
+
+    async fn set_role(&self, id: i64, role: Role) -> Result<()> {
+        self.with(move |c| {
+            c.execute(
+                "UPDATE users SET role = ?2 WHERE id = ?1",
+                params![id, role.as_str()],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    async fn set_email(&self, id: i64, email: Option<&str>) -> Result<()> {
+        let email = email.map(str::to_string);
+        self.with(move |c| {
+            c.execute(
+                "UPDATE users SET email = ?2 WHERE id = ?1",
+                params![id, email],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    async fn set_disabled(&self, id: i64, disabled: bool) -> Result<()> {
+        self.with(move |c| {
+            c.execute(
+                "UPDATE users SET disabled = ?2 WHERE id = ?1",
+                params![id, i64::from(disabled)],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    async fn set_password(&self, id: i64, hash: &str, must_change: bool) -> Result<()> {
+        let hash = hash.to_string();
+        self.with(move |c| {
+            c.execute(
+                "UPDATE users SET password_hash = ?2, must_change = ?3 WHERE id = ?1",
+                params![id, hash, i64::from(must_change)],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    async fn delete(&self, id: i64) -> Result<()> {
+        self.with(move |c| {
+            c.execute("DELETE FROM users WHERE id = ?1", [id])
+                .map(|_| ())
+        })
+        .await
+    }
+
+    async fn touch_login(&self, id: i64, at: DateTime<Utc>) -> Result<()> {
+        self.with(move |c| {
+            c.execute(
+                "UPDATE users SET last_login = ?2 WHERE id = ?1",
+                params![id, text(at)],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    async fn enabled_admins(&self) -> Result<usize> {
+        self.with(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|n| usize::try_from(n).unwrap_or(0))
+        })
+        .await
+    }
+}
+
+fn none_if_missing<T>(error: rusqlite::Error) -> rusqlite::Result<Option<T>> {
+    match error {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(other),
+    }
+}
+
+#[async_trait]
+impl AuditLog for SqliteStore {
+    async fn record(&self, entry: &AuditEntry) -> Result<()> {
+        let entry = entry.clone();
+        self.with(move |connection| {
+            let transaction = connection.transaction()?;
+            transaction.execute(
+                "INSERT INTO audit (at, actor, action, target, outcome) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![text(entry.at), entry.actor, entry.action, entry.target, entry.outcome],
+            )?;
+            transaction.execute(
+                "DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?1",
+                [AUDIT_KEPT],
+            )?;
+            transaction.commit()
+        })
+        .await
+    }
+
+    async fn recent(&self, limit: usize) -> Result<Vec<AuditEntry>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.with(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT at, actor, action, target, outcome FROM audit ORDER BY id DESC LIMIT ?1",
+            )?;
+            statement
+                .query_map([limit], |row| {
+                    let at: String = row.get(0)?;
+                    Ok(AuditEntry {
+                        at: time(&at)?,
+                        actor: row.get(1)?,
+                        action: row.get(2)?,
+                        target: row.get(3)?,
+                        outcome: row.get(4)?,
+                    })
+                })?
+                .collect()
         })
         .await
     }

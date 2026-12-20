@@ -4,6 +4,7 @@ import type { Component } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { vi } from 'vitest'
 import type { LogHandlers, Gateways } from '../../application/ports'
+import type { Account, Role } from '../../domain/account'
 import type { Container } from '../../domain/container'
 import type { ContainerStats } from '../../domain/stats'
 import { gatewaysKey } from '../gateways'
@@ -23,15 +24,30 @@ const report = {
   deletedNetworks: 0, deletedVolumes: 0, buildCacheBytes: 0,
 }
 
+export const anAccount = (over: Partial<Account> = {}): Account => ({
+  id: 1, username: 'ana', role: 'operator', source: 'local', email: null, disabled: false,
+  mustChange: false, createdAt: '2026-12-01T10:00:00Z', lastLogin: null, ...over,
+})
+
 export function fakeGateways() {
   const subscription = { close: vi.fn() }
   const logHandlers: LogHandlers[] = []
   const statsListeners: ((stats: ContainerStats) => void)[] = []
   const gateways = {
     auth: {
-      hasSession: vi.fn().mockResolvedValue(true),
+      whoAmI: vi.fn().mockResolvedValue({ username: 'admin-token', role: 'admin', source: 'token', mustChange: false }),
+      options: vi.fn().mockResolvedValue({ users: false, passwordLogin: true, oidcName: null }),
       login: vi.fn().mockResolvedValue(undefined),
       logout: vi.fn().mockResolvedValue(undefined),
+      changePassword: vi.fn().mockResolvedValue(undefined),
+    },
+    accounts: {
+      list: vi.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue(anAccount()),
+      update: vi.fn().mockResolvedValue(anAccount()),
+      remove: vi.fn().mockResolvedValue(undefined),
+      resetPassword: vi.fn().mockResolvedValue(undefined),
+      audit: vi.fn().mockResolvedValue([]),
     },
     services: {
       getStatus: vi.fn().mockResolvedValue({
@@ -88,11 +104,19 @@ export function fakeGateways() {
 
 export async function render(
   component: Component,
-  options: { props?: Record<string, unknown>; path?: string; fakes?: ReturnType<typeof fakeGateways>; attach?: boolean } = {},
+  options: {
+    props?: Record<string, unknown>; path?: string; fakes?: ReturnType<typeof fakeGateways>; attach?: boolean
+    /** Who is signed in; an administrator unless a test says otherwise. */
+    role?: Role
+  } = {},
 ) {
   const fakes = options.fakes ?? fakeGateways()
   const pinia = createPinia()
   setActivePinia(pinia)
+  pinia.state.value.auth = {
+    state: 'in',
+    who: { username: 'tester', role: options.role ?? 'admin', source: 'local', mustChange: false },
+  }
   const empty = { template: '<div />' }
   const router = createRouter({
     history: createMemoryHistory(),

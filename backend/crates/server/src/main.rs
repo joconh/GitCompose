@@ -17,15 +17,16 @@ use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
 use git_compose_adapters::http::{ApiState, AuthConfig, SESSION_TTL, openapi, router};
 use git_compose_adapters::notify::{Fanout, Webhook};
+use git_compose_adapters::password::Argon2Hasher;
 use git_compose_adapters::shell::ShellRunner;
 use git_compose_adapters::sops::SopsFiles;
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
 use git_compose_application::ports::Notifier;
 use git_compose_application::{
-    ActionRunner, Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer,
+    ActionRunner, Audit, Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer,
     ImageUpdates, Inspector, MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses,
-    Synchronizer,
+    Synchronizer, Users,
 };
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::services::{ServeDir, ServeFile};
@@ -141,6 +142,12 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         store.clone(),
         clock.clone(),
     ));
+    let users = Arc::new(Users::new(
+        store.clone(),
+        Arc::new(Argon2Hasher),
+        clock.clone(),
+    ));
+    let audit = Arc::new(Audit::new(store.clone(), clock.clone()));
     let mut state = ApiState::new(
         synchronizer.clone(),
         deployer.clone(),
@@ -182,6 +189,14 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             session_ttl: SESSION_TTL,
         },
     );
+    state = state.with_users(users, audit);
+    if let Some(oidc) = config.oidc {
+        tracing::info!(provider = %oidc.name, "sign-in through OIDC is on");
+        state = state.with_oidc(oidc);
+    }
+    if !config.password_login {
+        state = state.without_password_login();
+    }
     if let Some(token) = &config.metrics_token {
         state = state.with_metrics(token);
         tracing::info!("metrics are on at /api/v1/metrics");
