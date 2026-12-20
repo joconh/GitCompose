@@ -49,6 +49,8 @@ TELEGRAM_CHAT_ID=
 | `BW_CA_FILE` | none | CA certificate for a self-signed vault (path in the container) |
 | `BW_INSECURE_TLS` | `false` | Skips TLS verification of the vault |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | none | Notifications; both are needed |
+| `NOTIFY_URL` | none | Also sends notifications to this URL: see [Notifications](./notifications.md) |
+| `NOTIFY_FORMAT` | `json` | `json`, `slack`, `discord`, `ntfy` or `gotify` |
 | `WEBHOOK_SECRET` | none | Turns on the [push webhook](#push-webhook); at least 16 characters |
 | `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
 | `PORT` | `8000` | Listening port |

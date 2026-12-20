@@ -51,3 +51,4 @@ read.
 | Vault | `bw` command line |
 | Host directories | Short lived `alpine` containers |
 | Telegram | Bot API |
+| Slack, Discord, ntfy, Gotify, JSON | One POST to `NOTIFY_URL` |

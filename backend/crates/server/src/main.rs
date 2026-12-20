@@ -16,10 +16,12 @@ use git_compose_adapters::compose::ComposeCli;
 use git_compose_adapters::docker::DockerEngine;
 use git_compose_adapters::git::{GitConfig, LibGit};
 use git_compose_adapters::http::{ApiState, AuthConfig, SESSION_TTL, openapi, router};
+use git_compose_adapters::notify::{Fanout, Webhook};
 use git_compose_adapters::shell::ShellRunner;
 use git_compose_adapters::sops::SopsFiles;
 use git_compose_adapters::store::SqliteStore;
 use git_compose_adapters::telegram::{TELEGRAM_API, Telegram};
+use git_compose_application::ports::Notifier;
 use git_compose_application::{
     ActionRunner, Backups, ContainerOperator, DeployDeps, DeployLog, Deployer, Healer,
     ImageUpdates, Inspector, MigrationDeps, Migrator, Pruner, Rollbacks, SyncStatuses,
@@ -47,11 +49,15 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
     let docker = Arc::new(DockerEngine::connect()?);
     let catalog = Arc::new(FileCatalog::new(&config.work_dir));
     let secrets = Arc::new(BitwardenCli::new(config.bitwarden));
-    let notifier = Arc::new(Telegram::new(
+    let mut channels: Vec<Arc<dyn Notifier>> = vec![Arc::new(Telegram::new(
         config.telegram_token,
         config.telegram_chat,
         TELEGRAM_API.into(),
-    ));
+    ))];
+    if let Some(url) = config.notify_url {
+        channels.push(Arc::new(Webhook::new(url, config.notify_format)));
+    }
+    let notifier = Arc::new(Fanout(channels));
     let clock = Arc::new(SystemClock);
     let store = Arc::new(SqliteStore::open(
         &config.state_dir.join("state.db"),
