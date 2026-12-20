@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html" aria-current="page">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html" aria-current="page">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Sync</a></li><li><a href="#deploy">A deploy</a></li><li><a href="#webhook">Push webhook </a></li><li><a href="#config-files">Changed config files</a></li><li><a href="#retries">Failed deploys</a></li><li><a href="#status">Sync status </a></li><li><a href="#history">History </a></li><li><a href="#diff">Diff </a></li><li><a href="#notifications">Notifications</a></li></ul></aside><article class="doc">
@@ -27,14 +27,14 @@
 <p>Every <code>POLL_INTERVAL</code> seconds, and on <strong>Force Sync</strong>:</p>
 <ol>
 <li>Clone the repository if the work directory has none. Nothing is deployed.</li>
-<li>Otherwise fetch and fast-forward. A diverged clone is reported, never merged.</li>
+<li>Otherwise fetch and fast-forward. A diverged clone is reported, never merged; set <code>GIT_FOLLOW_FORCE_PUSHES=true</code> to reset the clone after a force push.</li>
 <li>Redeploy each service whose directory holds a changed file.</li>
 </ol>
-<p>Only one sync runs at a time, and one deploy per service.</p>
+<p>Only one sync runs at a time, and one deploy per service. A deploy a sync owes is written down before it runs, so a crash or a shutdown in between does not lose it: it is retried at the next start. Compose, <code>bw</code> and Git have timeouts (30 minutes for <code>up</code>, 10 for <code>down</code> and hooks, 2 for <code>config</code>, 2 per <code>bw</code> call, 10 for Git), so one hung command cannot stall the agent.</p>
 
 <h2 id="deploy">A deploy</h2>
 <ol>
-<li>Resolve every secret placeholder; stop if one is missing.</li>
+<li>Resolve every secret placeholder and decrypt any <code>*.sops.env</code> file (see <a href="secrets.html">Secrets</a>); stop if one fails.</li>
 <li>Repair what an interrupted <a href="migrations.html">database migration</a> left behind, then run a migration if the image changed major version.</li>
 <li><code>docker compose up -d --remove-orphans</code>. With secrets, the file is rewritten to <code>docker-compose-tmp.yml</code> (readable only by its owner, removed afterwards) with each placeholder replaced by <code>${GIT_COMPOSE_SECRET_n}</code>. The values are set as environment variables of that one process.</li>
 </ol>
@@ -91,7 +91,7 @@
 </ul>
 
 <h2 id="notifications">Notifications</h2>
-<p>With <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code> set, the agent sends a message when a sync finds changes, when a deploy succeeds or fails (with the time of the next retry), when a migration starts, succeeds or fails, and when it finds two directories with the same name. Names and errors containing <code>_</code> or <code>*</code> are escaped; if Telegram still cannot read the message, it is sent again as plain text.</p>
+<p>With <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code> set, or a <code>NOTIFY_URL</code> for Slack, Discord, ntfy, Gotify or a JSON receiver (see <a href="operations.html#notifications">Operations</a>), the agent sends a message when a sync finds changes, when a deploy succeeds or fails (with the time of the next retry), when a migration starts, succeeds or fails, and when it finds two directories with the same name. Names and errors containing <code>_</code> or <code>*</code> are escaped; if Telegram still cannot read the message, it is sent again as plain text.</p>
 </article></div></main>
 </div>
 <footer><div class="bar">

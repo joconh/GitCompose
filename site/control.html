@@ -16,10 +16,10 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html" aria-current="page">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html" aria-current="page">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
-<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Hold a service back: manual sync</a></li><li><a href="#self-heal">Repair drift: self-heal</a></li><li><a href="#prune">Clean up what you delete: prune</a></li><li><a href="#rollback">Roll back</a></li><li><a href="#order">Deploy order</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#flags">What the dashboard flags</a></li></ul></aside><article class="doc">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#sync">Hold a service back: manual sync</a></li><li><a href="#self-heal">Repair drift: self-heal</a></li><li><a href="#prune">Clean up what you delete: prune</a></li><li><a href="#rollback">Roll back</a></li><li><a href="#order">Deploy order</a></li><li><a href="#hooks">Hooks</a></li><li><a href="#flags">What the dashboard flags</a></li><li><a href="#actions">Custom actions</a></li></ul></aside><article class="doc">
 <h1>Control</h1>
 <p class="lead">By default the agent deploys what changed and leaves everything else alone. These options, all set with <code>gitcompose.*</code> labels in the compose file, give you more control. All of them are off or neutral unless you ask.</p>
 <p>A label goes on any service of the compose file. The project is deployed as a whole, so the agent reads the labels of all its services together.</p>
@@ -40,7 +40,7 @@
 <pre><code>    labels:
       gitcompose.self_heal: &quot;true&quot;</code></pre>
 <ul>
-<li>After each sync, a service that no longer matches Git is deployed again: a changed or removed container, or one that stopped by itself. The deploy shows in <a href="deploys.html#history">History</a> as <code>heal</code>.</li>
+<li>After each sync, a service that no longer matches Git is deployed again: a changed or removed container, or one that stopped by itself. A container that exited with code 0 with the right configuration, such as a migration or seed job, counts as done, not drifted. The deploy shows in <a href="deploys.html#history">History</a> as <code>heal</code>.</li>
 <li>A container you stop from the dashboard is left alone until you start it again.</li>
 <li>A manual or paused service is never healed. If the repair fails, the usual retries take over; it is not tried again on every pass.</li>
 </ul>
@@ -58,7 +58,7 @@
 <li>The service is then <strong>paused</strong>: not a sync, the webhook, self-heal or a retry deploys it. The card shows <strong>Paused at <code>abc1234</code></strong>.</li>
 <li><strong>Resume</strong> deploys what Git has now and hands the service back to the agent. Redeploy also deploys what Git has now but keeps the pause.</li>
 <li>If the rollback itself fails, the service stays paused, so nothing puts the broken version back.</li>
-<li>The old files run from a copy in the state directory, so a bind mount of a relative path points at that copy while the service is paused.</li>
+<li>The old files run from a copy in the state directory that holds only what Git tracks. If the compose file uses a relative bind mount (<code>./data</code>) or an <code>env_file</code> that Git does not have at that commit, the rollback is refused and names the files, so the service never starts with an empty data directory. A tracked file that is mounted (<code>./nginx.conf</code>) is fine.</li>
 </ul>
 
 <h2 id="order">Deploy order</h2>
@@ -89,6 +89,25 @@
 <li><strong>Update available.</strong> The registry gives the image tag another digest than the copy on the server. Redeploy does not pull a tag it already has: run <code>docker compose pull</code> on the server.</li>
 </ul>
 <p>Neither deploys anything. The agent asks each registry at most once every 6 hours per image, through the Docker daemon, so a private registry works if the daemon is logged in. Images pinned by digest or named with a variable are not checked.</p>
+
+<h2 id="actions">Custom actions</h2>
+<p>An <code>actions.yml</code> in a service directory adds buttons to the service's <strong>Actions</strong> tab. Nothing is deployed: the file is read from the work tree after a sync.</p>
+<pre><code>actions:
+  - name: &quot;Vacuum&quot;
+    icon: &quot;bolt&quot;
+    command: &quot;docker exec postgres psql -c 'VACUUM ANALYZE'&quot;
+    description: &quot;Reclaims space and refreshes statistics&quot;
+  - name: &quot;Restart database&quot;
+    color: &quot;orange&quot;
+    command: &quot;docker restart postgres&quot;
+    confirm: true</code></pre>
+<ul>
+<li>The command runs with <code>sh -c</code> <strong>inside the agent container</strong>, in the service directory, and is stopped after 10 minutes. The agent has the Docker socket, so <code>docker exec</code> works.</li>
+<li>Every run is kept with its outcome and the last 16 KiB of output (50 runs per service). A command that exits non-zero is shown as <code>failed</code>.</li>
+<li>The browser sends only the name; the command is read from the file at run time. An invalid file hides the tab.</li>
+<li>Anyone who can sign in can run every action. There are no roles.</li>
+</ul>
+<p>All the options are in the <a href="https://github.com/joconh/GitCompose/blob/main/docs/guides/custom-actions.md">guide</a>.</p>
 </article></div></main>
 </div>
 <footer><div class="bar">

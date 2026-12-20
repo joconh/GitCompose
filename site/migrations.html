@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html" aria-current="page">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html" aria-current="page">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#opt-in">Opt in</a></li><li><a href="#what-happens">What happens</a></li><li><a href="#limits">Limits</a></li><li><a href="#backups">Backups</a></li><li><a href="#disk">Disk space</a></li><li><a href="#interrupted">If it was interrupted </a></li></ul></aside><article class="doc">
@@ -52,7 +52,7 @@
 <h2 id="what-happens">What happens</h2>
 <ol>
 <li>The agent checks there is room for a second copy of the data, plus 20%.</li>
-<li>Running containers labelled <code>gitcompose.depends_on</code> are stopped.</li>
+<li>Running containers labelled <code>gitcompose.depends_on</code> are stopped, and so is every other running container of the database's Compose project, so a worker cannot write between the dump and the swap.</li>
 <li>A temporary server of the new version starts on an empty directory.</li>
 <li><code>pg_dumpall</code> from the old server is restored into it.</li>
 <li>The old server stops. Its directory is renamed to <code>&lt;name&gt;_bkp_YYYYMMDDHHMMSS</code> and the new one takes its place.</li>
@@ -63,7 +63,7 @@
 <h2 id="limits">Limits</h2>
 <ul>
 <li><strong>There is downtime</strong> for dependents and for the database.</li>
-<li>Writes made during the dump by clients <strong>without</strong> <code>gitcompose.depends_on</code> are lost.</li>
+<li>Writes made during the dump by clients <strong>outside the database's Compose project</strong> and without <code>gitcompose.depends_on</code> are lost. Label them, or stop them yourself.</li>
 <li>Extensions must exist in the new image.</li>
 <li>Only the <code>postgres</code> driver exists.</li>
 <li>Take your own backup before a major upgrade.</li>

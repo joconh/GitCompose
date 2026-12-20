@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html" aria-current="page">Services</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html" aria-current="page">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#directory">1. Create a directory</a></li><li><a href="#secrets">2. Use secrets</a></li><li><a href="#push">3. Push</a></li><li><a href="#removing">Removing a service</a></li></ul></aside><article class="doc">
@@ -24,7 +24,7 @@
 <p class="lead">A service is a directory in your Git repository. Push it and the agent deploys it.</p>
 
 <h2 id="directory">1. Create a directory</h2>
-<p>Any directory of the repository that contains a file named <code>docker-compose.yml</code> is a service, named after the directory. Compose uses that name, lowercased, as the project name.</p>
+<p>Any directory of the repository that contains a file named <code>docker-compose.yml</code> is a service, named after the directory. Compose uses that name, lowercased and with characters it does not allow removed (<code>My.App</code> becomes <code>myapp</code>), as the project name.</p>
 <pre><code>your-services/
 ├── existing-service/
 │   └── docker-compose.yml
@@ -53,6 +53,7 @@
 <li>If any placeholder cannot be resolved, nothing is deployed.</li>
 <li>The service's <strong>Secrets</strong> tab shows which placeholders resolve, never their values.</li>
 </ul>
+<p>No vault? Keep the values encrypted in Git instead, with SOPS and age. See <a href="secrets.html#sops">Secrets</a>.</p>
 <div class="warn"><p>Injected values are visible to anyone who can run <code>docker inspect</code>.</p></div>
 
 <h2 id="push">3. Push</h2>
@@ -63,7 +64,12 @@ git push</code></pre>
 <p>If the deploy fails, the agent <a href="deploys.html#retries">retries it</a>. After the last attempt, fix the cause and press <strong>Redeploy</strong>: a commit that was already pulled is not retried again.</p>
 
 <h2 id="removing">Removing a service</h2>
-<p>Deleting the directory does <strong>not</strong> stop its containers. Remove them on the server, for example with <code>docker compose -p my-app down</code>.</p>
+<p>Deleting the directory does <strong>not</strong> stop its containers by default. The agent tells you once that they still run. To have it take them down, opt in on any service of the compose file, before you delete the directory:</p>
+<pre><code>services:
+  app:
+    labels:
+      gitcompose.prune: &quot;true&quot;</code></pre>
+<p>At the next sync after the delete, the agent runs <code>docker compose -p my-app down --remove-orphans</code>. Volumes are never removed. See <a href="control.html#prune">Control</a>. Add other options such as manual sync, self-heal and rollback the same way.</p>
 </article></div></main>
 </div>
 <footer><div class="bar">

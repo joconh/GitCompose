@@ -28,7 +28,7 @@ From 1.3.x. Read this before pulling the new image.
 
 - The image is built for amd64 and arm64, and signed
   ([how to verify](../../README.md#releases)).
-- `GIT_TOKEN` and `GIT_USER` for `https://` repositories, and
+- `GIT_TOKEN` and `GIT_USERNAME` for `https://` repositories, and
   `GIT_FOLLOW_FORCE_PUSHES` to recover from a force push.
 - GitLab push webhooks (`X-Gitlab-Token`).
 - Prometheus metrics at `/api/v1/metrics` ([guide](./monitoring.md)).
