@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Users, roles and OIDC · git-compose</title>
+<meta name="description" content="Accounts, the roles viewer, operator and admin, sign-in through OIDC and an audit log.">
+<meta property="og:title" content="Users, roles and OIDC · git-compose">
+<meta property="og:description" content="Accounts, the roles viewer, operator and admin, sign-in through OIDC and an audit log.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="users.html" aria-current="page">Users</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#roles">Roles</a></li><li><a href="#local">Local accounts</a></li><li><a href="#oidc">Signing in through OIDC</a></li><li><a href="#audit">The audit log</a></li><li><a href="#limits">Limits</a></li></ul></aside><article class="doc">
+<h1>Users, roles and OIDC</h1>
+<p class="lead">Give each person their own account and a role, sign in with a password or through your identity provider, and see who did what. The admin token keeps working, so nothing changes for an install that does not use accounts.</p>
+
+<h2 id="roles">Roles</h2>
+<div class="table"><table>
+<thead><tr><th>Role</th><th>Can</th></tr></thead>
+<tbody>
+<tr><td><strong>viewer</strong></td><td>See the status, services and their sync state, containers, deploy history and image-update flags</td></tr>
+<tr><td><strong>operator</strong></td><td>Also read logs, files, the secret audit and diffs; Force Sync and Preview; deploy, roll back and resume; start, stop and restart containers; run custom actions</td></tr>
+<tr><td><strong>admin</strong></td><td>Also prune the system, delete migration backups, manage users and read the audit log</td></tr>
+</tbody></table></div>
+<p>Roles apply to every service; there is no per-service access. A viewer cannot read logs, files or the secret audit because they can show secrets. The dashboard hides what a role cannot use, but the server enforces it: calling the API directly gets a <code>403</code>.</p>
+
+<h2 id="local">Local accounts</h2>
+<ol>
+<li>Sign in with the admin token, open <strong>Users</strong> at the top of the dashboard and add a user: a name, a temporary password of at least 12 characters, and a role.</li>
+<li>Give the person the name and the temporary password. At their first sign-in they must choose their own before anything else opens.</li>
+<li>From then on they sign in with their username and password. The sign-in page keeps a link to <strong>Use the admin token</strong>.</li>
+</ol>
+<ul>
+<li>Administrators can change a role, disable or delete a user, and set a new temporary password. Each ends the person's open sessions and the log streams they had open.</li>
+<li>The last enabled administrator cannot be deleted, disabled or demoted.</li>
+<li>Passwords are stored as Argon2id hashes in <code>state.db</code>. Failed sign-ins are handled one at a time, each after a pause, and give the same answer whatever was wrong. Changing your own password signs your other sessions out.</li>
+<li>The admin token signs in as the built-in user <code>admin-token</code>, an administrator. It is the way back in if every account is locked out, so keep it safe.</li>
+</ul>
+
+<h2 id="oidc">Signing in through OIDC</h2>
+<p>Register git-compose with your provider as a <strong>confidential web client</strong> using the authorization code flow, with this redirect URL:</p>
+<pre><code>https://your.host/api/v1/oidc/callback</code></pre>
+<div class="table"><table>
+<thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>OIDC_ISSUER</code></td><td>none</td><td>The provider's issuer URL. Turns OIDC on. Must be <code>https://</code></td></tr>
+<tr><td><code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>none</td><td>The client's credentials</td></tr>
+<tr><td><code>PUBLIC_URL</code></td><td>none</td><td>How people reach git-compose, for the redirect: <code>https://your.host</code></td></tr>
+<tr><td><code>OIDC_ADMIN_GROUP</code>, <code>OIDC_OPERATOR_GROUP</code>, <code>OIDC_VIEWER_GROUP</code></td><td>none</td><td>The group names that give each role</td></tr>
+<tr><td><code>OIDC_DEFAULT_ROLE</code></td><td>none</td><td>The role for people none of those groups match; without it they are refused</td></tr>
+<tr><td><code>OIDC_GROUPS_CLAIM</code></td><td><code>groups</code></td><td>The claim that lists a person's groups</td></tr>
+<tr><td><code>OIDC_SCOPES</code></td><td><code>openid email profile</code></td><td>Add what your provider needs for groups (often <code>groups</code>)</td></tr>
+<tr><td><code>OIDC_NAME</code></td><td><code>SSO</code></td><td>The button reads "Sign in with <em>name</em>"</td></tr>
+<tr><td><code>OIDC_LOCAL_LOGIN</code></td><td><code>true</code></td><td><code>false</code> hides the password form; the admin token still works</td></tr>
+</tbody></table></div>
+<p>Set at least one group variable or <code>OIDC_DEFAULT_ROLE</code>, or nobody could sign in; the agent refuses to start otherwise.</p>
+<ul>
+<li>The first time someone signs in, an account is created for them. OIDC users have no password. Their username comes from <code>preferred_username</code>, else their email, else the provider's id.</li>
+<li>Their role comes from their groups at <strong>every</strong> sign-in, the highest that matches. A change in the provider applies the next time they sign in. A person who stops matching any group is refused, unless <code>OIDC_DEFAULT_ROLE</code> is set.</li>
+<li>An administrator can disable an OIDC user to refuse them whatever their groups say.</li>
+<li>Groups are read from the ID token, or from the userinfo endpoint when the token has none.</li>
+<li>The ID token's signature is checked against the provider's keys (RS256 or ES256), then its issuer, audience, expiry and the nonce of the sign-in. The code exchange uses PKCE, and a short-lived cookie ties the browser to the sign-in it started.</li>
+</ul>
+<div class="note"><p>OIDC was tested against a provider simulated in the tests, not against a real Keycloak, Authentik or Google. Check yours and report what you find.</p></div>
+
+<h2 id="audit">The audit log</h2>
+<p>Admins read it in the dashboard (<strong>Audit log</strong>) or at <code>GET /api/v1/audit</code>. It records, with who did it and whether it worked, every sign-in and failed attempt and every change: Force Sync, deploys, rollbacks, resumes, container and custom actions, prunes and all user changes. A request refused for lack of a role is recorded as failed. Reading is not recorded. Passwords and tokens never appear. The latest 10,000 entries are kept.</p>
+
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Roles are global; there is no per-service access.</li>
+<li>No password reset by email: an administrator sets a temporary one.</li>
+<li>Sessions live in memory, so a restart signs everybody out.</li>
+<li><code>state.db</code> and its backups now hold password hashes; protect them like the rest of the state.</li>
+<li>The metrics and webhook endpoints keep their own tokens.</li>
+</ul>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

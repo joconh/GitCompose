@@ -4,6 +4,7 @@ import { apiV1 } from '../apiV1'
 const client = (data: unknown = {}) => ({
   get: vi.fn().mockResolvedValue({ data }),
   post: vi.fn().mockResolvedValue({ data }),
+  patch: vi.fn().mockResolvedValue({ data }),
   delete: vi.fn().mockResolvedValue({ data }),
 })
 const api = (http = client(), onUnauthorized = vi.fn()) => apiV1(http, onUnauthorized)
@@ -123,7 +124,7 @@ describe('API v1 adapter', () => {
     await gateways.services.deploy('web')
     await gateways.containers.perform('abc', 'restart')
     await gateways.backups.deleteBackup('web', 'data_bkp_1')
-    await gateways.auth.login('t')
+    await gateways.auth.login({ token: 't' })
     await gateways.auth.logout()
     expect(http.post.mock.calls).toEqual([
       ['/api/v1/sync'],
@@ -174,12 +175,66 @@ describe('API v1 adapter', () => {
     expect(onUnauthorized).toHaveBeenCalled()
   })
 
-  it('answers whether there is a session without signalling a loss', async () => {
+  it('says who is signed in, and null without a session', async () => {
+    const http = client({ username: 'ana', role: 'operator', source: 'oidc', must_change: false })
+    await expect(api(http).auth.whoAmI()).resolves.toEqual(
+      { username: 'ana', role: 'operator', source: 'oidc', mustChange: false })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/session')
+    const lost = client()
     const onUnauthorized = vi.fn()
-    await expect(api(client(), onUnauthorized).auth.hasSession()).resolves.toBe(true)
-    const http = client()
-    http.get.mockRejectedValue(rejected(401, 'no'))
-    await expect(api(http, onUnauthorized).auth.hasSession()).resolves.toBe(false)
+    lost.get.mockRejectedValue(rejected(401, 'no'))
+    await expect(api(lost, onUnauthorized).auth.whoAmI()).resolves.toBeNull()
+    // Asking is not losing a session.
     expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('shows a role it does not know as the least one', async () => {
+    const http = client({ username: 'x', role: 'root', source: 'ldap', must_change: true })
+    await expect(api(http).auth.whoAmI()).resolves.toEqual(
+      { username: 'x', role: 'viewer', source: 'token', mustChange: true })
+  })
+
+  it('reads what the sign-in page offers', async () => {
+    const http = client({ users: true, password_login: false, oidc: { name: 'Acme SSO' } })
+    await expect(api(http).auth.options()).resolves.toEqual(
+      { users: true, passwordLogin: false, oidcName: 'Acme SSO' })
+    expect(http.get).toHaveBeenCalledWith('/api/v1/auth/config')
+    await expect(api(client({ users: false, password_login: false, oidc: null })).auth.options())
+      .resolves.toEqual({ users: false, passwordLogin: false, oidcName: null })
+  })
+
+  it('signs in with a username and password, and changes a password', async () => {
+    const http = client()
+    await api(http).auth.login({ username: 'ana', password: 'p' })
+    await api(http).auth.changePassword('old', 'new')
+    expect(http.post.mock.calls).toEqual([
+      ['/api/v1/session', { username: 'ana', password: 'p' }],
+      ['/api/v1/account/password', { current: 'old', new: 'new' }],
+    ])
+  })
+
+  it('manages users and reads the audit log', async () => {
+    const user = { id: 3, username: 'ana', role: 'admin', source: 'oidc', email: 'a@x', disabled: false,
+      must_change: false, created_at: 't', last_login: null }
+    const http = client(user)
+    const accounts = api(http).accounts
+    await expect(accounts.create('ana', 'pw', 'admin')).resolves.toEqual({
+      id: 3, username: 'ana', role: 'admin', source: 'oidc', email: 'a@x', disabled: false,
+      mustChange: false, createdAt: 't', lastLogin: null })
+    await accounts.update(3, { role: 'viewer' })
+    await accounts.resetPassword(3, 'temporary')
+    await accounts.remove(3)
+    expect(http.post.mock.calls).toEqual([
+      ['/api/v1/users', { username: 'ana', password: 'pw', role: 'admin' }],
+      ['/api/v1/users/3/password', { password: 'temporary' }],
+    ])
+    expect(http.patch.mock.calls).toEqual([['/api/v1/users/3', { role: 'viewer' }]])
+    expect(http.delete.mock.calls).toEqual([['/api/v1/users/3']])
+
+    const log = client([{ at: 't', actor: 'ana', action: 'POST /sync', target: '/sync', outcome: 'ok' },
+      { at: 't', actor: 'ana', action: 'POST /x', target: '/x', outcome: 'weird' }])
+    const entries = await api(log).accounts.audit()
+    expect(entries.map((e) => e.outcome)).toEqual(['ok', 'failed'])
+    expect(log.get).toHaveBeenCalledWith('/api/v1/audit')
   })
 })

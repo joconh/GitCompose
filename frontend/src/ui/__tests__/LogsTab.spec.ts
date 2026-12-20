@@ -42,7 +42,7 @@ describe('LogsTab', () => {
   it('goes back to the login instead of retrying when the session ended', async () => {
     const fakes = fakeGateways()
     const { gateways, logHandlers } = await render(LogsTab, { props, fakes })
-    gateways.auth.hasSession.mockResolvedValue(false)
+    gateways.auth.whoAmI.mockResolvedValue(null)
     logHandlers[0].onClose()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(60000)

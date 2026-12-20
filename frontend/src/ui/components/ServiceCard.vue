@@ -6,11 +6,13 @@ import type { Service } from '../../domain/service'
 import { shortCommit } from '../../domain/deploy'
 import { syncLabel } from '../../domain/sync'
 import { badgeClass, cardClass, syncClass } from '../statusStyles'
+import { useAuthStore } from '../stores/auth'
 import { useStatusStore } from '../stores/status'
 
 const props = defineProps<{ service: Service }>()
 
 const store = useStatusStore()
+const auth = useAuthStore()
 const router = useRouter()
 const isDeploying = ref(false)
 
@@ -100,7 +102,7 @@ const goToDetail = () => router.push(`/service/${props.service.name}`)
       </span>
     </div>
 
-    <div class="flex justify-end pt-2 border-t border-gray-700/50">
+    <div v-if="auth.can('operator')" class="flex justify-end pt-2 border-t border-gray-700/50">
       <button 
         @click.stop="handleDeploy"
         :disabled="isDeploying"

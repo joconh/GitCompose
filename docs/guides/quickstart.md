@@ -32,7 +32,7 @@ TELEGRAM_CHAT_ID=
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ADMIN_TOKEN` | required | Dashboard login; at least 16 characters (`openssl rand -hex 32`). A session lasts 30 days, then you sign in again |
+| `ADMIN_TOKEN` | required | Admin login, also the way back in if accounts are locked out; at least 16 characters (`openssl rand -hex 32`). A session lasts 30 days, then you sign in again |
 | `GIT_REPO_URL` | none | Repository to watch; without it nothing is polled |
 | `WORK_DIR` | `/data` | Where it is cloned |
 | `STATE_DIR` | `$WORK_DIR/.git-compose` | Where the agent keeps its database (`state.db`, the deploy history: the last 50 per service). Deleting it loses the history, pending retries, rollback pauses, the record of containers you stopped on purpose, the last deployed files (for the diff) and action runs; services are then treated as new. To back it up while the agent runs, use `docker exec git-compose-agent git-compose-server backup /data/state-backup.db` (see [Backing up the agent's state](./backup-state.md)) |
@@ -52,6 +52,9 @@ TELEGRAM_CHAT_ID=
 | `NOTIFY_URL` | none | Also sends notifications to this URL: see [Notifications](./notifications.md) |
 | `NOTIFY_FORMAT` | `json` | `json`, `slack`, `discord`, `ntfy` or `gotify` |
 | `WEBHOOK_SECRET` | none | Turns on the [push webhook](#push-webhook); at least 16 characters |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PUBLIC_URL` | none | Sign-in through an OIDC provider; see [Users, roles and OIDC](./users-and-oidc.md) |
+| `OIDC_ADMIN_GROUP`, `OIDC_OPERATOR_GROUP`, `OIDC_VIEWER_GROUP`, `OIDC_DEFAULT_ROLE` | none | Which groups give which role |
+| `OIDC_GROUPS_CLAIM`, `OIDC_SCOPES`, `OIDC_NAME`, `OIDC_LOCAL_LOGIN` | `groups`, `openid email profile`, `SSO`, `true` | Provider details, the button's name, and whether the password form is shown |
 | `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
 | `PORT` | `8000` | Listening port |
 | `STATIC_DIR` | `static` | Dashboard files |
@@ -65,7 +68,7 @@ For GitHub's `SSH_KNOWN_HOSTS` lines, see
 ```yaml
 services:
   git-compose-agent:
-    image: ghcr.io/joconh/gitcompose:1.4.0   # or :latest for the newest release
+    image: ghcr.io/joconh/gitcompose:1.5.0   # or :latest for the newest release
     container_name: git-compose-agent
     restart: unless-stopped
     stop_grace_period: 1h

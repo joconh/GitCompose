@@ -159,7 +159,7 @@ async fn logging_out_ends_the_session() {
     let cookie = login(&app).await;
     assert_eq!(
         get(&app, &cookie, "/api/v1/session").await.0,
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
     let (status, _) = send(
         &app,
@@ -180,7 +180,7 @@ async fn a_session_ends_on_the_server_when_its_time_is_up() {
     let cookie = login(&app).await;
     assert_eq!(
         get(&app, &cookie, "/api/v1/session").await.0,
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
     tokio::time::sleep(Duration::from_millis(120)).await;
     assert_eq!(
@@ -193,7 +193,7 @@ async fn a_session_ends_on_the_server_when_its_time_is_up() {
 async fn the_oldest_session_is_closed_when_there_are_too_many() {
     let app = app(&World::default());
     let first = login(&app).await;
-    for _ in 0..50 {
+    for _ in 0..500 {
         login(&app).await;
     }
     assert_eq!(

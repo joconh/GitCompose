@@ -11,7 +11,7 @@ whether each service matches Git. Release 1.3.0 also lets you control it: a
 manual or automatic sync policy per service, self-heal, prune, rollback with a
 pause, deploy order and hooks, and flags for a changed secret or a newer image.
 
-Milestones 1.3 and 1.4 shipped together in 1.3.0. Release 1.4.0 adds the hardening and
+Milestones 1.3 and 1.4 shipped together in 1.3.0. Release 1.5.0 adds users, roles and OIDC. Release 1.4.0 added the hardening and
 reliability work listed under "1.3.2 and 1.4".
 
 ## 1.1: CI and releases
@@ -89,10 +89,16 @@ Needed before the sync status can be trusted.
 - [x] System prune waits for running deploys and migrations, and holds back new ones until it is done
 - [x] Signing out, or a session expiring, closes the log and stats streams it opened (checked every second)
 - [x] Dashboard: the maintenance dialog keeps Tab inside it and returns focus when it closes; the logs have a **Text view** (plain text, no colour codes, last 1000 lines) for screen readers, selection and search
+
+## 1.5 (released in 1.5.0)
+
+- [x] Users and roles: local accounts (Argon2id passwords), the roles viewer, operator and admin, enforced on every route, and an audit log ([guide](./docs/guides/users-and-oidc.md))
+- [x] Sign-in through OIDC (authorization code with PKCE), with the role taken from the person's groups ([guide](./docs/guides/users-and-oidc.md#signing-in-through-oidc))
 - [x] **Preview** in the dashboard (and `POST /api/v1/sync/preview`) lists what the next sync would deploy, hold back or remove, without applying it
 - [x] Recipes for Renovate, Dependabot and Diun ([guide](./docs/guides/keeping-images-updated.md))
 - [x] `NOTIFY_URL` sends notifications to Slack, Discord, ntfy, Gotify or any JSON receiver, next to Telegram ([guide](./docs/guides/notifications.md))
 - [x] `*.sops.env` files (SOPS, age) in a service directory are decrypted at deploy time and passed to Compose as variables ([guide](./docs/guides/secrets-in-git.md))
+- [x] The dashboard's Text view of the logs, a maintenance dialog that traps focus, and signing out closing the log streams
 
 ## Later
 
@@ -103,7 +109,7 @@ Needed before the sync status can be trusted.
 
 ## Not planned
 
-Multiple hosts, user accounts and roles, other secret stores. Ideas and pull
+Multiple hosts, per-service permissions, other secret stores. Ideas and pull
 requests for these are welcome in the issues, but they are not on the plan.
 
 ## Open questions

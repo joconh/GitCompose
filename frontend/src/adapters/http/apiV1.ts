@@ -2,6 +2,7 @@
 import type { Gateways } from '../../application/ports'
 import type { Deploy } from '../../domain/deploy'
 import { parseActionColor, type ActionRun } from '../../domain/action'
+import { parseRole, parseSource, type Account } from '../../domain/account'
 import { parseChange } from '../../domain/diff'
 import { parsePlannedAction, parseSyncPolicy, parseSyncState } from '../../domain/sync'
 import type { components } from './schema'
@@ -11,6 +12,7 @@ type Dto = components['schemas']
 export interface HttpClient {
   get(url: string): Promise<{ data: unknown }>
   post(url: string, body?: unknown): Promise<{ data: unknown }>
+  patch(url: string, body?: unknown): Promise<{ data: unknown }>
   delete(url: string): Promise<{ data: unknown }>
 }
 
@@ -24,6 +26,14 @@ interface RequestFailure {
 const ROOT = '/api/v1'
 const segment = encodeURIComponent
 const serviceUrl = (name: string) => `${ROOT}/services/${segment(name)}`
+
+function toAccount(d: Dto['UserDto']): Account {
+  return {
+    id: d.id, username: d.username, role: parseRole(d.role), source: d.source === 'oidc' ? 'oidc' : 'local',
+    email: d.email ?? null, disabled: d.disabled, mustChange: d.must_change,
+    createdAt: d.created_at, lastLogin: d.last_login ?? null,
+  }
+}
 
 function toRun(d: Dto['ActionRunDto']): ActionRun {
   return {
@@ -46,21 +56,54 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
 
   return {
     auth: {
-      async hasSession() {
+      async whoAmI() {
         try {
-          await http.get(`${ROOT}/session`)
-          return true
+          const dto = (await http.get(`${ROOT}/session`)).data as Dto['WhoDto']
+          return {
+            username: dto.username, role: parseRole(dto.role),
+            source: parseSource(dto.source), mustChange: dto.must_change,
+          }
         } catch (cause) {
-          if ((cause as RequestFailure).response?.status === 401) return false
+          if ((cause as RequestFailure).response?.status === 401) return null
           throw cause
         }
       },
-      async login(token) {
-        // Not through `call`: a wrong token is not a lost session.
-        await http.post(`${ROOT}/session`, { token } satisfies Dto['Credentials'])
+      async options() {
+        const dto = (await http.get(`${ROOT}/auth/config`)).data as Dto['AuthConfigDto']
+        return { users: dto.users, passwordLogin: dto.password_login, oidcName: dto.oidc?.name ?? null }
+      },
+      async login(credentials) {
+        // Not through `call`: wrong credentials are not a lost session.
+        await http.post(`${ROOT}/session`, credentials satisfies Dto['Credentials'])
       },
       async logout() {
         await call(http.delete(`${ROOT}/session`))
+      },
+      async changePassword(current, replacement) {
+        await call(http.post(`${ROOT}/account/password`, { current, new: replacement } satisfies Dto['PasswordChange']))
+      },
+    },
+    accounts: {
+      async list() {
+        return (await call<Dto['UserDto'][]>(http.get(`${ROOT}/users`))).map(toAccount)
+      },
+      async create(username, password, role) {
+        return toAccount(await call<Dto['UserDto']>(
+          http.post(`${ROOT}/users`, { username, password, role } satisfies Dto['NewUserRequest'])))
+      },
+      async update(id, change) {
+        return toAccount(await call<Dto['UserDto']>(
+          http.patch(`${ROOT}/users/${id}`, change satisfies Dto['UserChange'])))
+      },
+      async remove(id) {
+        await call(http.delete(`${ROOT}/users/${id}`))
+      },
+      async resetPassword(id, password) {
+        await call(http.post(`${ROOT}/users/${id}/password`, { password } satisfies Dto['PasswordReset']))
+      },
+      async audit() {
+        const dtos = await call<Dto['AuditDto'][]>(http.get(`${ROOT}/audit`))
+        return dtos.map((e) => ({ ...e, outcome: e.outcome === 'ok' ? 'ok' : 'failed' }) as const)
       },
     },
     services: {

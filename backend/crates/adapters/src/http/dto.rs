@@ -12,7 +12,7 @@ use git_compose_domain::system::{DiskUsage, PruneReport, ResourceUsage};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-fn timestamp(date: DateTime<Utc>) -> String {
+pub(super) fn timestamp(date: DateTime<Utc>) -> String {
     date.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 

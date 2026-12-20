@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { RouterView } from 'vue-router'
+import AccountMenu from './components/AccountMenu.vue'
 import LoginForm from './components/LoginForm.vue'
 import NotificationList from './components/NotificationList.vue'
+import PasswordForm from './components/PasswordForm.vue'
 import { usePolling } from './composables/usePolling'
 import { useAuthStore } from './stores/auth'
 import { useStatusStore } from './stores/status'
@@ -31,10 +33,15 @@ usePolling(() => {
   <div class="min-h-screen bg-gray-900 text-gray-100 p-8">
     <div class="max-w-7xl mx-auto">
       <LoginForm v-if="auth.state === 'out'" />
-      <template v-else-if="auth.state === 'in'">
-        <div class="flex justify-end mb-2">
-          <button class="text-xs text-gray-500 hover:text-white" @click="auth.logout">Log out</button>
+      <div v-else-if="auth.state === 'change'" class="flex justify-center pt-24">
+        <div class="w-full max-w-sm bg-gray-800 border border-gray-700 rounded-lg p-6 space-y-4">
+          <h1 class="text-2xl font-bold text-blue-400">Choose a password</h1>
+          <PasswordForm forced @done="auth.check()" />
+          <button class="block mx-auto text-xs text-gray-500 hover:text-white" @click="auth.logout">Log out</button>
         </div>
+      </div>
+      <template v-else-if="auth.state === 'in'">
+        <AccountMenu />
         <div
           v-if="statusStore.unreachableSince"
           role="status"

@@ -2,12 +2,14 @@
 import { onMounted, ref } from 'vue'
 import type { Backup } from '../../../domain/backup'
 import { useGateways } from '../../gateways'
+import { useAuthStore } from '../../stores/auth'
 import { useNotificationStore } from '../../stores/notifications'
 
 const props = defineProps<{ service: string }>()
 
 const gateway = useGateways().backups
 const notifications = useNotificationStore()
+const auth = useAuthStore()
 const backups = ref<Backup[]>([])
 const loading = ref(true)
 const deletingBackup = ref('')
@@ -63,7 +65,7 @@ const deleteBackup = async () => {
                 <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Name</th>
                 <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Size</th>
                 <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Date</th>
-                <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider text-right">Actions</th>
+                <th v-if="auth.can('admin')" class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider text-right">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-700">
@@ -71,7 +73,7 @@ const deleteBackup = async () => {
                 <td class="px-3 py-4 text-sm text-white font-mono">{{ backup.name }}</td>
                 <td class="px-3 py-4 text-sm text-gray-300">{{ backup.size }}</td>
                 <td class="px-3 py-4 text-sm text-gray-400">{{ backup.date }}</td>
-                <td class="px-3 py-4 text-sm text-right">
+                <td v-if="auth.can('admin')" class="px-3 py-4 text-sm text-right">
                   <button 
                     @click="backupToDelete = backup.name"
                     :disabled="deletingBackup === backup.name"

@@ -17,11 +17,13 @@ import { useGateways } from '../gateways'
 import { shortCommit } from '../../domain/deploy'
 import { syncLabel } from '../../domain/sync'
 import { badgeClass, syncClass } from '../statusStyles'
+import { useAuthStore } from '../stores/auth'
 import { useStatusStore } from '../stores/status'
 
 const route = useRoute()
 const router = useRouter()
 const store = useStatusStore()
+const auth = useAuthStore()
 const { inspector, actions: actionGateway } = useGateways()
 
 const serviceName = route.params.name as string
@@ -37,7 +39,7 @@ const pausedAt = computed(() => store.syncStates[serviceName]?.pausedAt ?? null)
 const secretsChanged = computed(() => store.syncStates[serviceName]?.secretsChanged ?? false)
 const newImages = computed(() => store.imageUpdates[serviceName] ?? [])
 const isManual = computed(() => store.syncStates[serviceName]?.policy === 'manual')
-const tabs = computed(() => detailTabs(containers.value, actions.value.length > 0))
+const tabs = computed(() => detailTabs(containers.value, actions.value.length > 0, auth.can('operator')))
 
 const fetchContainers = async () => {
   try {
@@ -71,7 +73,7 @@ onMounted(() => {
   if (!service.value) store.fetchServices()
   store.fetchSyncStates()
   fetchContainers()
-  fetchActions()
+  if (auth.can('operator')) fetchActions()
 })
 
 usePolling(() => {
@@ -133,7 +135,7 @@ usePolling(() => {
           Manual
         </span>
       </div>
-      <div class="flex items-center gap-2 flex-shrink-0 md:self-center self-end">
+      <div v-if="auth.can('operator')" class="flex items-center gap-2 flex-shrink-0 md:self-center self-end">
       <button
         v-if="pausedAt"
         @click="store.resume(serviceName)"

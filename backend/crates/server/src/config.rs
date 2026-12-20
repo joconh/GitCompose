@@ -4,8 +4,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use git_compose_adapters::bitwarden::BitwardenConfig;
+use git_compose_adapters::http::oidc::{OidcConfig, check_issuer};
 use git_compose_adapters::http::{MIN_METRICS_TOKEN, MIN_SECRET};
 use git_compose_adapters::notify::Format;
+use git_compose_domain::user::Role;
 
 pub struct Config {
     pub repo_url: Option<String>,
@@ -27,6 +29,10 @@ pub struct Config {
     pub notify_url: Option<String>,
     pub notify_format: Format,
     pub admin_token: String,
+    /// Sign-in through an identity provider; off without `OIDC_ISSUER`.
+    pub oidc: Option<OidcConfig>,
+    /// Whether the username and password form works.
+    pub password_login: bool,
     /// Turns on the push webhook; it is off without one.
     pub webhook_secret: Option<String>,
     /// Turns on `/api/v1/metrics`; it is off without one.
@@ -101,6 +107,9 @@ impl Config {
             notify_url,
             notify_format,
             admin_token: admin_token(get("ADMIN_TOKEN"))?,
+            oidc: oidc(&get)?,
+            password_login: get("OIDC_LOCAL_LOGIN")
+                .is_none_or(|v| !v.eq_ignore_ascii_case("false")),
             webhook_secret,
             metrics_token,
             secure_cookie: flag("COOKIE_SECURE"),
@@ -108,6 +117,56 @@ impl Config {
             static_dir: get("STATIC_DIR").map_or_else(|| "static".into(), PathBuf::from),
         })
     }
+}
+
+/// Sign-in through an OpenID Connect provider. Off without `OIDC_ISSUER`; with
+/// it, everything the sign-in needs must be there, so a half-set-up provider
+/// stops the agent instead of locking people out later.
+fn oidc(get: &impl Fn(&str) -> Option<String>) -> Result<Option<OidcConfig>, String> {
+    let Some(issuer) = get("OIDC_ISSUER") else {
+        return Ok(None);
+    };
+    check_issuer(&issuer)?;
+    let need = |name: &str| get(name).ok_or_else(|| format!("{name} is required with OIDC_ISSUER"));
+    let public_url = need("PUBLIC_URL")?;
+    if !public_url.starts_with("https://") && !public_url.starts_with("http://") {
+        return Err("PUBLIC_URL must start with https:// (or http:// on a trusted network)".into());
+    }
+    let default_role = match get("OIDC_DEFAULT_ROLE") {
+        None => None,
+        Some(value) => {
+            Some(Role::parse(&value).ok_or("OIDC_DEFAULT_ROLE must be viewer, operator or admin")?)
+        }
+    };
+    let (admin_group, operator_group, viewer_group) = (
+        get("OIDC_ADMIN_GROUP"),
+        get("OIDC_OPERATOR_GROUP"),
+        get("OIDC_VIEWER_GROUP"),
+    );
+    if admin_group.is_none()
+        && operator_group.is_none()
+        && viewer_group.is_none()
+        && default_role.is_none()
+    {
+        return Err(
+            "With OIDC_ISSUER, set at least one of OIDC_ADMIN_GROUP, OIDC_OPERATOR_GROUP, \
+                    OIDC_VIEWER_GROUP or OIDC_DEFAULT_ROLE, or nobody could sign in"
+                .into(),
+        );
+    }
+    Ok(Some(OidcConfig {
+        issuer,
+        client_id: need("OIDC_CLIENT_ID")?,
+        client_secret: need("OIDC_CLIENT_SECRET")?,
+        redirect_url: format!("{}/api/v1/oidc/callback", public_url.trim_end_matches('/')),
+        scopes: get("OIDC_SCOPES").unwrap_or_else(|| "openid email profile".into()),
+        groups_claim: get("OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+        admin_group,
+        operator_group,
+        viewer_group,
+        default_role,
+        name: get("OIDC_NAME").unwrap_or_else(|| "SSO".into()),
+    }))
 }
 
 /// Shortest token accepted, so a guessable one is refused at startup.
@@ -227,6 +286,54 @@ mod tests {
         assert_eq!(set.notify_format, Format::Ntfy);
         assert!(read(&[("ADMIN_TOKEN", TOKEN), ("NOTIFY_URL", "ntfy.sh/x")]).is_err());
         assert!(read(&[("ADMIN_TOKEN", TOKEN), ("NOTIFY_FORMAT", "teams")]).is_err());
+    }
+
+    #[test]
+    fn oidc_is_off_without_an_issuer_and_needs_all_of_its_settings_with_one() {
+        assert!(read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().oidc.is_none());
+        assert!(read(&[("ADMIN_TOKEN", TOKEN)]).unwrap().password_login);
+        let base = [
+            ("ADMIN_TOKEN", TOKEN),
+            ("OIDC_ISSUER", "https://idp.example"),
+            ("OIDC_CLIENT_ID", "gc"),
+            ("OIDC_CLIENT_SECRET", "s"),
+            ("PUBLIC_URL", "https://gc.example/"),
+            ("OIDC_ADMIN_GROUP", "admins"),
+        ];
+        let config = read(&base).unwrap().oidc.unwrap();
+        assert_eq!(
+            config.redirect_url,
+            "https://gc.example/api/v1/oidc/callback"
+        );
+        assert_eq!(config.scopes, "openid email profile");
+        assert_eq!(config.groups_claim, "groups");
+        assert_eq!(config.admin_group.as_deref(), Some("admins"));
+        assert_eq!(config.default_role, None);
+        for missing in [
+            "OIDC_CLIENT_ID",
+            "OIDC_CLIENT_SECRET",
+            "PUBLIC_URL",
+            "OIDC_ADMIN_GROUP",
+        ] {
+            let without: Vec<_> = base
+                .iter()
+                .filter(|(k, _)| *k != missing)
+                .copied()
+                .collect();
+            assert!(read(&without).is_err(), "{missing} is needed");
+        }
+        let mut insecure = base.to_vec();
+        insecure[1] = ("OIDC_ISSUER", "http://idp.example");
+        assert!(read(&insecure).err().unwrap().contains("https"));
+        let mut role = base.to_vec();
+        role.push(("OIDC_DEFAULT_ROLE", "root"));
+        assert!(read(&role).is_err());
+        let mut only_default = base[..5].to_vec();
+        only_default.push(("OIDC_DEFAULT_ROLE", "viewer"));
+        assert!(read(&only_default).is_ok());
+        let mut hidden = base.to_vec();
+        hidden.push(("OIDC_LOCAL_LOGIN", "false"));
+        assert!(!read(&hidden).unwrap().password_login);
     }
 
     #[test]

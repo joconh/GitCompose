@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type { Container, ContainerAction } from '../../../domain/container'
 import { useGateways } from '../../gateways'
 import { containerHealthClass, containerStateClass } from '../../statusStyles'
+import { useAuthStore } from '../../stores/auth'
 import { useNotificationStore } from '../../stores/notifications'
 import ContainerStats from '../ContainerStats.vue'
 
@@ -10,6 +11,7 @@ defineProps<{ containers: Container[] }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const { containers: control } = useGateways()
+const auth = useAuthStore()
 const notifications = useNotificationStore()
 const actionLoading = ref<Record<string, string>>({})
 
@@ -48,7 +50,7 @@ const perform = async (containerId: string, action: ContainerAction) => {
             <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Stats</th>
             <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Image</th>
             <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider">Ports</th>
-            <th class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider text-right">Actions</th>
+            <th v-if="auth.can('operator')" class="px-3 py-3 text-xs font-medium text-gray-400 uppercase tracking-wider text-right">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-700">
@@ -71,7 +73,7 @@ const perform = async (containerId: string, action: ContainerAction) => {
             </td>
             <td class="px-3 py-4 text-sm text-gray-300 truncate max-w-xs" :title="c.image">{{ c.image }}</td>
             <td class="px-3 py-4 text-sm text-gray-400 font-mono">{{ c.ports || '-' }}</td>
-            <td class="px-3 py-4 text-sm text-right space-x-2">
+            <td v-if="auth.can('operator')" class="px-3 py-4 text-sm text-right space-x-2">
               <button 
                 @click="perform(c.id, 'start')"
                 v-if="c.state !== 'running'"

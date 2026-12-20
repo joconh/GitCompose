@@ -13,6 +13,7 @@ changed and shows the result in a web dashboard.
 - **PostgreSQL major upgrades and downgrades**: dump and restore into a new
   server, keeping the old data directory as a backup. See the
   [migration guide](./docs/guides/database-migrations.md), including its limits.
+- **Users and roles**: accounts with passwords or sign-in through OIDC, three roles (viewer, operator, admin) and an audit log. [Guide](./docs/guides/users-and-oidc.md).
 - **Notifications** through Telegram, and [Slack, Discord, ntfy, Gotify or a URL of your own](./docs/guides/notifications.md).
 - **Maintenance**: Docker disk usage and pruning.
 
@@ -36,6 +37,7 @@ The same guides, with screenshots, are on the [website](https://joconh.github.io
 - [Quickstart](./docs/guides/quickstart.md)
 - [Adding a service](./docs/guides/adding-service.md)
 - [Secrets in Git with SOPS](./docs/guides/secrets-in-git.md)
+- [Users, roles and OIDC](./docs/guides/users-and-oidc.md)
 - [Notifications](./docs/guides/notifications.md)
 - [Keeping images up to date](./docs/guides/keeping-images-updated.md) (Renovate, Dependabot, Diun)
 - [Custom actions](./docs/guides/custom-actions.md)
@@ -79,7 +81,7 @@ npm run api:types      # after changing the API
 Images are published to the GitHub container registry:
 
 ```bash
-docker pull ghcr.io/joconh/gitcompose:1.4.0   # a version, or :latest
+docker pull ghcr.io/joconh/gitcompose:1.5.0   # a version, or :latest
 ```
 
 A release is started by hand. A maintainer raises `version` under
@@ -91,7 +93,7 @@ points `latest` at it. Tick `dry_run` to build the image without publishing anyt
 To check a signature:
 
 ```bash
-cosign verify ghcr.io/joconh/gitcompose:1.4.0 \
+cosign verify ghcr.io/joconh/gitcompose:1.5.0 \
   --certificate-identity-regexp '^https://github.com/joconh/GitCompose/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

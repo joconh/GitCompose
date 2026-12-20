@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import { formatDateTime } from '../../domain/format'
 import { ref } from 'vue'
+import { useAuthStore } from '../stores/auth'
 import { useStatusStore } from '../stores/status'
 import SyncPreviewModal from './SyncPreviewModal.vue'
 
 const store = useStatusStore()
+const auth = useAuthStore()
 const showPreview = ref(false)
 const statusColor = computed(() => (store.system.isRunning ? 'bg-green-500' : 'bg-gray-500'))
 const formattedDate = computed(() => formatDateTime(store.system.lastSync, 'long', 'Never'))
@@ -38,7 +40,7 @@ const formattedDate = computed(() => formatDateTime(store.system.lastSync, 'long
     </div>
 
     <!-- Action Button -->
-    <div class="w-full md:w-auto md:ml-auto flex gap-2">
+    <div v-if="auth.can('operator')" class="w-full md:w-auto md:ml-auto flex gap-2">
       <button
         @click="showPreview = true"
         class="flex-1 md:flex-none px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-sm font-medium transition"

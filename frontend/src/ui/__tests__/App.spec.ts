@@ -7,7 +7,7 @@ import { button, fakeGateways, render } from './fakes'
 
 const loggedOut = () => {
   const fakes = fakeGateways()
-  fakes.gateways.auth.hasSession.mockResolvedValue(false)
+  fakes.gateways.auth.whoAmI.mockResolvedValue(null)
   return fakes
 }
 
@@ -33,11 +33,14 @@ describe('App', () => {
   })
 
   it('shows the dashboard after logging in', async () => {
-    const { wrapper, gateways } = await render(App, { fakes: loggedOut() })
+    const fakes = loggedOut()
+    const { wrapper, gateways } = await render(App, { fakes })
+    // From now on the server knows the session.
+    gateways.auth.whoAmI.mockResolvedValue({ username: 'admin-token', role: 'admin', source: 'token', mustChange: false })
     await wrapper.find('input[type="password"]').setValue('tok')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
-    expect(gateways.auth.login).toHaveBeenCalledWith('tok')
+    expect(gateways.auth.login).toHaveBeenCalledWith({ token: 'tok' })
     expect(wrapper.find('form').exists()).toBe(false)
   })
 

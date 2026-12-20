@@ -3,12 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { formatDuration, shortCommit, type Deploy } from '../../../domain/deploy'
 import { formatDateTime } from '../../../domain/format'
 import { useGateways } from '../../gateways'
+import { useAuthStore } from '../../stores/auth'
 import { useStatusStore } from '../../stores/status'
 
 const props = defineProps<{ service: string }>()
 
 const { inspector } = useGateways()
 const store = useStatusStore()
+const auth = useAuthStore()
 const deploys = ref<Deploy[]>([])
 /** The deploy being rolled back to, once asked to confirm. */
 const confirming = ref<string | null>(null)
@@ -70,7 +72,7 @@ async function rollBack(deploy: Deploy) {
           <span class="text-gray-500">{{ formatDuration(deploy.startedAt, deploy.finishedAt) }}</span>
           <span class="text-gray-400">{{ deploy.trigger }}</span>
           <span class="font-mono text-gray-400" :title="deploy.commit">{{ shortCommit(deploy.commit) }}</span>
-          <span v-if="rollbackTargets.has(deploy.startedAt)" class="ml-auto">
+          <span v-if="auth.can('operator') && rollbackTargets.has(deploy.startedAt)" class="ml-auto">
             <button
               v-if="confirming !== deploy.startedAt"
               data-testid="rollback"

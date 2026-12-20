@@ -18,6 +18,7 @@ Components get adapters through `useGateways()`, so tests pass in-memory fakes
 
 ## Pages
 
+- Sign-in: username and password, the admin token, and "Sign in with ..." when OIDC is on. A person with a temporary password sees only the password change. Admins get **Users** and **Audit log** in the top bar; buttons a role cannot use are hidden.
 - `/`: status with **Force Sync** and **Preview** (what the next sync would deploy, without deploying), service list with search, filters and sorting, maintenance.
 - `/service/:name`: tabs for containers, secrets, backups (only with migrations
   enabled), actions (only if the service has an `actions.yml`), files and logs (the logs have a **Text view** for screen readers, selection and search).

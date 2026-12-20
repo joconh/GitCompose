@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="users.html">Users</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main>
@@ -25,7 +25,7 @@
 <h1>Argo CD for<br>Docker Compose</h1>
 <p class="lead">A small self-hosted agent for a single Docker host. Keep your compose files in Git;
 git-compose deploys what changed, fills in secrets from Bitwarden or from files encrypted in Git, retries
-what fails, tells you on Telegram, Slack or Discord, and shows you what is running.</p>
+what fails, tells you on Telegram, Slack or Discord, and shows you what is running, to a whole team with roles and OIDC.</p>
 <div class="buttons">
 <a class="button primary" href="install.html">Install it</a>
 <a class="button" href="deploys.html">How deploys work</a>
@@ -52,6 +52,7 @@ what fails, tells you on Telegram, Slack or Discord, and shows you what is runni
 <h2 id="features">What you get</h2>
 <div class="grid">
 <div class="card"><h3>GitOps deploys</h3><p>Git is the source of truth. Changed services are redeployed; unchanged ones are left alone. Changed config files that are only mounted trigger a recreate, which plain Compose would miss.</p></div>
+<div class="card"><h3>Users and roles</h3><p>Give each person an account with a role (viewer, operator or admin), sign in with a password or through OIDC, and read an audit log of who did what. <a href="users.html">Read more</a>.</p></div>
 <div class="card"><h3>Secrets</h3><p>Fetch them from Bitwarden or Vaultwarden with placeholders, or keep them encrypted in Git with SOPS and age. Either way they become environment variables of one <code>docker compose</code> process, and a missing secret stops the deploy. <a href="secrets.html">Read more</a>.</p></div>
 <div class="card"><h3>Sync status</h3><p>Every service is Synced, Out of sync, Failed or Progressing, worked out by comparing Compose's configuration hash with what is running.</p></div>
 <div class="card"><h3>Retries and history</h3><p>A failed deploy is retried after 1, 2, 4, 8 and 16 minutes, also after a restart. Every attempt is kept with its commit, trigger, result and output with secrets removed.</p></div>
@@ -85,12 +86,12 @@ what fails, tells you on Telegram, Slack or Discord, and shows you what is runni
 <p>You need Docker, a Git repository of compose files and, for secrets, a Bitwarden or Vaultwarden account or an age key.</p>
 <pre><code>docker pull ghcr.io/joconh/gitcompose:latest</code></pre>
 <p>Then follow the <a href="install.html">installation guide</a>: a <code>.env</code> file, one compose file for the agent itself, and <code>docker compose up -d</code>.</p>
-<div class="warn"><p><strong>Read this before you expose it.</strong> The agent controls Docker through the Docker socket, which is full control of the host, and it holds your vault credentials. Keep the dashboard behind HTTPS with a strong <code>ADMIN_TOKEN</code>. See <a href="install.html#security">Security</a>.</p></div>
+<div class="warn"><p><strong>Read this before you expose it.</strong> The agent controls Docker through the Docker socket, which is full control of the host, and it holds your vault credentials. Keep the dashboard behind HTTPS with a strong <code>ADMIN_TOKEN</code> and give people accounts with the lowest role they need. See <a href="install.html#security">Security</a>.</p></div>
 </section>
 
 <section>
 <h2 id="scope">What it is not</h2>
-<p>git-compose manages one Docker host. There are no multiple hosts and no user accounts or roles: one token protects the dashboard. Secrets come from Bitwarden, Vaultwarden or SOPS with age keys. Self-heal and prune are off unless a service asks for them, and prune never removes volumes. The <a href="roadmap.html">roadmap</a> says what is planned.</p>
+<p>git-compose manages one Docker host. There are no multiple hosts, and roles apply to every service, not to single ones. Secrets come from Bitwarden, Vaultwarden or SOPS with age keys. Self-heal and prune are off unless a service asks for them, and prune never removes volumes. The <a href="roadmap.html">roadmap</a> says what is planned.</p>
 </section>
 </main>
 </div>
