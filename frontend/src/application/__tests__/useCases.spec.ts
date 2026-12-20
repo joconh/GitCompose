@@ -15,6 +15,7 @@ const serviceGateway = () => ({
   listSyncStates: vi.fn().mockResolvedValue({}),
   listImageUpdates: vi.fn().mockResolvedValue({}),
   sync: vi.fn().mockResolvedValue(undefined),
+  previewSync: vi.fn().mockResolvedValue({ upToDate: true, from: null, to: null, rewritten: false, services: [] }),
   deploy: vi.fn().mockResolvedValue(undefined),
   rollback: vi.fn().mockResolvedValue(undefined),
   resume: vi.fn().mockResolvedValue(undefined),
