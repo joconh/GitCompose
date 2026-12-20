@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Operations · git-compose</title>
+<meta name="description" content="Notifications to Telegram, Slack, Discord, ntfy or Gotify, Prometheus metrics, state backups and keeping images up to date.">
+<meta property="og:title" content="Operations · git-compose">
+<meta property="og:description" content="Notifications to Telegram, Slack, Discord, ntfy or Gotify, Prometheus metrics, state backups and keeping images up to date.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header"><div class="bar">
+<a class="brand" href="index.html">git<span>-</span>compose</a>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html" aria-current="page">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+</div></header>
+<div id="content">
+<main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#notifications">Notifications</a></li><li><a href="#monitoring">Monitoring</a></li><li><a href="#backup">Backing up the state</a></li><li><a href="#images">Keeping images up to date</a></li><li><a href="#renovate">Renovate</a></li><li><a href="#dependabot">Dependabot</a></li><li><a href="#diun">Diun</a></li></ul></aside><article class="doc">
+<h1>Operations</h1>
+<p class="lead">Notifications, monitoring, backing up the agent's state and keeping images up to date.</p>
+
+<h2 id="notifications">Notifications</h2>
+<p>The agent reports failed deploys, retries, healed, pruned and migrated services, and similar events. Telegram is one channel (<code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_CHAT_ID</code>). A second one is a URL that receives a <code>POST</code> for each message:</p>
+<pre><code>NOTIFY_URL=https://hooks.slack.com/services/T000/B000/XXXX
+NOTIFY_FORMAT=slack</code></pre>
+<p>Both channels can be on at once. Delivery is best effort: a receiver that is down or refuses a message is logged, without the URL, and never fails a deploy. Each request waits at most 5 seconds.</p>
+<div class="table"><table>
+<thead><tr><th><code>NOTIFY_FORMAT</code></th><th>Receiver</th><th>What is sent</th></tr></thead>
+<tbody>
+<tr><td><code>json</code> (default)</td><td>Your own</td><td><code>{"event": "success" or "failure", "message", "text"}</code></td></tr>
+<tr><td><code>slack</code></td><td>Slack incoming webhook</td><td><code>{"text": "..."}</code>, with <code>&amp;</code>, <code>&lt;</code> and <code>&gt;</code> escaped</td></tr>
+<tr><td><code>discord</code></td><td>Discord webhook</td><td><code>{"content": "..."}</code>, with mentions off so <code>@everyone</code> pings nobody</td></tr>
+<tr><td><code>ntfy</code></td><td>An <a href="https://ntfy.sh">ntfy</a> topic URL</td><td>The message as the body; title, priority (high for failures) and tags as headers</td></tr>
+<tr><td><code>gotify</code></td><td><code>https://host/message?token=APP_TOKEN</code></td><td><code>{"title", "message", "priority"}</code></td></tr>
+</tbody></table></div>
+<p>Messages are cut at 1900 characters. <code>NOTIFY_URL</code> must start with <code>http://</code> or <code>https://</code>, and an unknown <code>NOTIFY_FORMAT</code> stops the agent at startup. Treat the URL as a secret: anyone who has it can post to your channel.</p>
+
+<h2 id="monitoring">Monitoring with Prometheus</h2>
+<p>Set <code>METRICS_TOKEN</code> (at least 16 characters) and restart. <code>GET /api/v1/metrics</code> then answers in the Prometheus text format to requests that carry that token. Without the variable the endpoint does not exist.</p>
+<pre><code>scrape_configs:
+  - job_name: git-compose
+    metrics_path: /api/v1/metrics
+    authorization:
+      credentials: &lt;METRICS_TOKEN&gt;
+    scheme: https
+    static_configs:
+      - targets: [&quot;git-compose.example.com&quot;]</code></pre>
+<div class="table"><table>
+<thead><tr><th>Metric</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>gitcompose_info{version}</code></td><td>The running version</td></tr>
+<tr><td><code>gitcompose_last_sync_ok</code></td><td>1 if the last sync succeeded</td></tr>
+<tr><td><code>gitcompose_last_sync_timestamp_seconds</code></td><td>When the last sync finished; 0 before the first</td></tr>
+<tr><td><code>gitcompose_services{state}</code></td><td>Services by sync state</td></tr>
+<tr><td><code>gitcompose_service_sync_state{service,state}</code></td><td>1 for the state a service is in</td></tr>
+<tr><td><code>gitcompose_service_paused{service}</code></td><td>1 if a rollback paused the service</td></tr>
+<tr><td><code>gitcompose_service_last_deploy_timestamp_seconds{service}</code></td><td>When the latest deploy finished</td></tr>
+<tr><td><code>gitcompose_service_last_deploy_success{service}</code></td><td>1 if the latest deploy succeeded</td></tr>
+<tr><td><code>gitcompose_service_recent_deploys{service,outcome}</code></td><td>Deploys in the history (the last 50) by outcome</td></tr>
+<tr><td><code>gitcompose_services_error</code></td><td>1 if the services could not be read</td></tr>
+</tbody></table></div>
+<pre><code>- alert: GitComposeSyncStale
+  expr: time() - gitcompose_last_sync_timestamp_seconds &gt; 3600
+- alert: GitComposeServiceOutOfSync
+  expr: gitcompose_service_sync_state{state=~&quot;out_of_sync|failed&quot;} == 1
+  for: 15m</code></pre>
+<p>Scraping asks Docker and Compose for every service, so do not scrape more often than every 30 seconds.</p>
+
+<h2 id="backup">Backing up the agent's state</h2>
+<p>The agent keeps one SQLite database, <code>state.db</code>, in <code>STATE_DIR</code>. It holds the deploy history, pending retries, rollback pauses, the containers you stopped on purpose, the last deployed files (for the diff) and action runs. Everything else comes from Git, so losing it is not fatal, but services are then treated as new and pauses are forgotten.</p>
+<pre><code>docker exec git-compose-agent git-compose-server backup /data/state-backup.db</code></pre>
+<p>The command takes a consistent copy while the agent runs. It never overwrites a file, and the copy is readable only by its owner. Old copies are not removed for you; move them off the host as you would any backup.</p>
+<p>To restore, stop the agent, put the copy in place as <code>state.db</code> in <code>STATE_DIR</code>, delete any <code>state.db-wal</code> and <code>state.db-shm</code> next to it, and start the agent. Restore into the same version or a newer one.</p>
+
+<h2 id="images">Keeping images up to date</h2>
+<p>Git is the source of truth, so update an image by changing its tag in Git. Let a bot do it: it opens a pull request, you merge it, and the agent deploys it. Nothing changes on the server until you merge. Use specific tags (<code>postgres:16.4</code>), not <code>latest</code>, so there is a version to change.</p>
+<div class="warn"><p>A bot treats a new PostgreSQL <strong>major</strong> version like any other update. Do not merge it as it is: it needs the <a href="migrations.html">migration</a>. The recipes below keep majors out.</p></div>
+<h3 id="renovate">Renovate</h3>
+<p>It finds <code>docker-compose.yml</code> files on its own. Add a <code>renovate.json</code>:</p>
+<pre><code>{
+  &quot;$schema&quot;: &quot;https://docs.renovatebot.com/renovate-schema.json&quot;,
+  &quot;extends&quot;: [&quot;config:recommended&quot;],
+  &quot;packageRules&quot;: [
+    {
+      &quot;matchPackageNames&quot;: [&quot;postgres&quot;],
+      &quot;matchUpdateTypes&quot;: [&quot;major&quot;],
+      &quot;enabled&quot;: false
+    }
+  ]
+}</code></pre>
+<h3 id="dependabot">Dependabot</h3>
+<p>On GitHub, add <code>.github/dependabot.yml</code>. <code>directories</code> accepts globs, so each service directory is covered:</p>
+<pre><code>version: 2
+updates:
+  - package-ecosystem: &quot;docker-compose&quot;
+    directories:
+      - &quot;/*&quot;
+    schedule:
+      interval: &quot;weekly&quot;
+    ignore:
+      - dependency-name: &quot;postgres&quot;
+        update-types: [&quot;version-update:semver-major&quot;]</code></pre>
+<h3 id="diun">Diun</h3>
+<p><a href="https://crazymax.dev/diun/">Diun</a> only <strong>notifies</strong> you about new image versions; it changes nothing. Use it for tags that move without a commit, or images you do not keep in Git.</p>
+<div class="table"><table>
+<thead><tr><th></th><th>Opens a PR</th><th>Git host</th><th>Notifies</th></tr></thead>
+<tbody>
+<tr><td>Renovate</td><td>yes</td><td>any</td><td>through the PR</td></tr>
+<tr><td>Dependabot</td><td>yes</td><td>GitHub</td><td>through the PR</td></tr>
+<tr><td>Diun</td><td>no</td><td>none</td><td>yes</td></tr>
+</tbody></table></div>
+<p>The dashboard also flags <strong>Update available</strong> when the registry gives a tag another digest, as <a href="control.html#flags">described under Control</a>. The full Diun setup is in the <a href="https://github.com/joconh/GitCompose/blob/main/docs/guides/keeping-images-updated.md">guide</a>.</p>
+</article></div></main>
+</div>
+<footer><div class="bar">
+<span>git-compose is open source under the <a href="https://github.com/joconh/GitCompose/blob/main/LICENSE">MIT license</a>.</span>
+<span><a href="https://github.com/joconh/GitCompose">Source</a> · <a href="https://github.com/joconh/GitCompose/issues">Issues</a> · <a href="https://github.com/joconh/GitCompose/blob/main/SECURITY.md">Security</a></span>
+</div></footer>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

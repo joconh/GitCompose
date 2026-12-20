@@ -16,7 +16,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header"><div class="bar">
 <a class="brand" href="index.html">git<span>-</span>compose</a>
-<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html" aria-current="page">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
+<nav class="main" aria-label="Main"><a href="install.html">Install</a><a href="services.html">Services</a><a href="secrets.html">Secrets</a><a href="deploys.html">Deploys</a><a href="control.html">Control</a><a href="migrations.html">Migrations</a><a href="operations.html">Operations</a><a href="reverse-proxy.html">Reverse proxy</a><a href="api.html" aria-current="page">API</a><a href="roadmap.html">Roadmap</a><a href="https://github.com/joconh/GitCompose">GitHub</a></nav>
 </div></header>
 <div id="content">
 <main><div class="layout"><aside class="toc" aria-label="On this page"><p class="title">On this page</p><ul><li><a href="#auth">Authentication</a></li><li><a href="#routes">Routes</a></li><li><a href="#errors">Errors</a></li></ul></aside><article class="doc">
@@ -26,7 +26,7 @@
 <pre><code>git-compose-server openapi</code></pre>
 
 <h2 id="auth">Authentication</h2>
-<p><code>POST /session</code> with <code>{"token": "&lt;ADMIN_TOKEN&gt;"}</code> returns an HttpOnly cookie that every other route needs. Sessions are held in memory, so a restart ends them.</p>
+<p><code>POST /session</code> with <code>{"token": "&lt;ADMIN_TOKEN&gt;"}</code> returns an HttpOnly cookie that every other route needs. Sessions are held in memory, so a restart ends them. They also expire after 30 days, and at most 50 are kept. Signing out, or a session expiring, closes the log and stats streams it opened.</p>
 <pre><code>curl -c jar -H &#x27;content-type: application/json&#x27; \
   -d &#x27;{&quot;token&quot;:&quot;...&quot;}&#x27; http://localhost:8000/api/v1/session
 curl -b jar http://localhost:8000/api/v1/services</code></pre>
@@ -39,7 +39,8 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>POST</code>, <code>GET</code>, <code>DELETE /session</code></td><td>Log in, check, log out</td></tr>
 <tr><td><code>GET /status</code></td><td>Agent version, last sync and commit</td></tr>
 <tr><td><code>POST /sync</code></td><td>Sync now</td></tr>
-<tr><td><code>POST /webhook</code> </td><td>Push webhook from the Git host. Needs no session, only a signed body, and exists only when <code>WEBHOOK_SECRET</code> is set. Answers <code>202</code> at once, <code>401</code> for a bad signature</td></tr>
+<tr><td><code>GET /metrics</code></td><td>Prometheus text format. Needs no session, only <code>Authorization: Bearer &lt;METRICS_TOKEN&gt;</code>, and exists only when <code>METRICS_TOKEN</code> is set. See <a href="operations.html#monitoring">Operations</a></td></tr>
+<tr><td><code>POST /webhook</code> </td><td>Push webhook from GitHub, Gitea or GitLab. Needs no session, only a signed body or secret token, and exists only when <code>WEBHOOK_SECRET</code> is set. Answers <code>202</code> at once, <code>401</code> for a bad signature</td></tr>
 <tr><td><code>GET /services</code></td><td>Services and their container state</td></tr>
 <tr><td><code>GET /sync/services</code></td><td>Sync state of each service (<code>synced</code>, <code>out_of_sync</code>, <code>failed</code>, <code>progressing</code> or <code>unknown</code>), its policy (<code>automatic</code> or <code>manual</code>), <code>secrets_changed</code>, and <code>paused_at</code>, the commit it is held at after a rollback or <code>null</code></td></tr>
 <tr><td><code>GET /images/updates</code></td><td>Services running an image the registry has since replaced. Answers are cached for 6 hours</td></tr>
@@ -53,11 +54,14 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>GET /services/{name}/secrets</code></td><td>Which placeholders resolve; never the values</td></tr>
 <tr><td><code>GET /services/{name}/backups</code></td><td>Migration backups</td></tr>
 <tr><td><code>DELETE /services/{name}/backups/{backup}</code></td><td>Delete one</td></tr>
+<tr><td><code>GET /services/{name}/actions</code></td><td>The actions of the service's <code>actions.yml</code>: name, icon, color, confirm, description. Never the command</td></tr>
+<tr><td><code>POST /services/{name}/actions/{action}</code></td><td>Run the action of that name. Answers <code>{action, started_at, finished_at, outcome, output}</code>; a command that fails has outcome <code>failed</code></td></tr>
+<tr><td><code>GET /services/{name}/actions/runs</code></td><td>The latest runs, newest first</td></tr>
 <tr><td><code>POST /containers/{id}/{action}</code></td><td><code>start</code>, <code>stop</code> or <code>restart</code></td></tr>
 <tr><td><code>GET /containers/{id}/logs</code></td><td>WebSocket: log text</td></tr>
 <tr><td><code>GET /containers/{id}/stats</code></td><td>WebSocket: <code>{cpu, memory, memory_limit}</code></td></tr>
 <tr><td><code>GET /system/usage</code></td><td>Docker disk usage</td></tr>
-<tr><td><code>POST /system/prune</code></td><td>Prune; <code>{"include_volumes": true}</code> also deletes volumes</td></tr>
+<tr><td><code>POST /system/prune</code></td><td>Prune; waits for running deploys and holds new ones back meanwhile. <code>{"include_volumes": true}</code> also deletes volumes</td></tr>
 </tbody></table></div>
 <p>State changes finish even if the client disconnects.</p>
 
