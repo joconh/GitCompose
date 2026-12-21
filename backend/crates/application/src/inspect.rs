@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use git_compose_domain::container::{display_status, display_uptime};
 use git_compose_domain::migration::is_enabled;
-use git_compose_domain::secrets::{Placeholder, find_placeholders};
+use git_compose_domain::secrets::{Placeholder, find_placeholders, references};
 use git_compose_domain::service::{ServiceState, aggregate};
 
 use crate::error::Result;
@@ -39,11 +39,28 @@ pub struct SecretAudit {
     pub error: Option<String>,
 }
 
+/// An encrypted file of a service. Never carries a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretFileView {
+    pub file: String,
+    pub variables: Vec<SecretVariable>,
+    /// Why the file could not be decrypted, or is not usable.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretVariable {
+    pub name: String,
+    /// Whether the compose file reads it as `${NAME}`.
+    pub used: bool,
+}
+
 /// Read-only views of services.
 pub struct Inspector {
     catalog: Arc<dyn ServiceCatalog>,
     containers: Arc<dyn ContainerQuery>,
     secrets: Arc<dyn SecretStore>,
+    files: Arc<dyn SecretFiles>,
     clock: Arc<dyn Clock>,
 }
 
@@ -52,12 +69,14 @@ impl Inspector {
         catalog: Arc<dyn ServiceCatalog>,
         containers: Arc<dyn ContainerQuery>,
         secrets: Arc<dyn SecretStore>,
+        files: Arc<dyn SecretFiles>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             catalog,
             containers,
             secrets,
+            files,
             clock,
         }
     }
@@ -143,5 +162,31 @@ impl Inspector {
             });
         }
         Ok(audits)
+    }
+
+    /// The encrypted files of a service, decrypted to check that they can be,
+    /// and which of their variables the compose file reads.
+    pub async fn audit_secret_files(&self, service: &str) -> Result<Vec<SecretFileView>> {
+        let service = find_service(self.catalog.as_ref(), service).await?;
+        let audits = self.files.audit(&service.directory).await?;
+        if audits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let compose = self.catalog.read_compose(&service).await?;
+        Ok(audits
+            .into_iter()
+            .map(|audit| SecretFileView {
+                file: audit.file,
+                variables: audit
+                    .variables
+                    .into_iter()
+                    .map(|name| SecretVariable {
+                        used: references(&compose, &name),
+                        name,
+                    })
+                    .collect(),
+                error: audit.error,
+            })
+            .collect())
     }
 }

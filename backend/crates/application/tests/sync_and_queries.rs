@@ -115,6 +115,48 @@ async fn audits_secrets_without_revealing_them() {
 }
 
 #[tokio::test]
+async fn audits_encrypted_files_and_flags_variables_the_compose_file_ignores() {
+    let world = World::default();
+    world.add_service("web", "image: app:${TAG}\nenvironment:\n  K: $API_KEY");
+    world.with(|s| {
+        s.encrypted.insert(
+            "web".into(),
+            vec![
+                ("API_KEY".into(), "s3cret".into()),
+                ("TAG".into(), "v1".into()),
+                ("LEFTOVER".into(), "x".into()),
+            ],
+        )
+    });
+    let files = world.inspector().audit_secret_files("web").await.unwrap();
+    assert_eq!(files.len(), 1);
+    let used: Vec<_> = files[0]
+        .variables
+        .iter()
+        .map(|v| (v.name.as_str(), v.used))
+        .collect();
+    assert_eq!(
+        used,
+        [("API_KEY", true), ("TAG", true), ("LEFTOVER", false)]
+    );
+    assert!(!format!("{files:?}").contains("s3cret"));
+
+    world.add_service("plain", "image: nginx");
+    assert!(
+        world
+            .inspector()
+            .audit_secret_files("plain")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        world.inspector().audit_secret_files("x").await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[tokio::test]
 async fn inspecting_an_unknown_service_is_not_found() {
     let inspector = World::default().inspector();
     assert!(matches!(

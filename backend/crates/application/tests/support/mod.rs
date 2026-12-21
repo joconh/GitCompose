@@ -522,6 +522,18 @@ impl SecretFiles for World {
         self.record(format!("decrypt {directory}"))?;
         Ok(self.with(|s| s.encrypted.get(directory).cloned().unwrap_or_default()))
     }
+    async fn audit(&self, directory: &str) -> Result<Vec<SecretFileAudit>> {
+        self.record(format!("audit {directory}"))?;
+        let variables = self.with(|s| s.encrypted.get(directory).cloned().unwrap_or_default());
+        if variables.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(vec![SecretFileAudit {
+            file: "app.sops.env".into(),
+            variables: variables.into_iter().map(|(name, _)| name).collect(),
+            error: None,
+        }])
+    }
 }
 
 #[async_trait]
@@ -663,7 +675,7 @@ impl World {
     }
 
     pub fn inspector(&self) -> Inspector {
-        Inspector::new(self.arc(), self.arc(), self.arc(), self.arc())
+        Inspector::new(self.arc(), self.arc(), self.arc(), self.arc(), self.arc())
     }
 
     pub fn statuses(&self) -> SyncStatuses {

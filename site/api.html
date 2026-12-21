@@ -62,6 +62,7 @@ curl -b jar http://localhost:8000/api/v1/services</code></pre>
 <tr><td><code>GET /services/{name}/containers</code></td><td>viewer</td><td>Containers</td></tr>
 <tr><td><code>GET /services/{name}/files</code></td><td>operator</td><td>Configuration files, as stored in Git</td></tr>
 <tr><td><code>GET /services/{name}/secrets</code></td><td>operator</td><td>Which placeholders resolve; never the values</td></tr>
+<tr><td><code>GET /services/{name}/secrets/files</code></td><td>operator</td><td>Each <code>*.sops.env</code> file of the service, whether it decrypts (<code>error</code> says why not), and its variable names with <code>used</code>, whether the compose file reads them; never the values</td></tr>
 <tr><td><code>GET /services/{name}/backups</code></td><td>viewer</td><td>Migration backups</td></tr>
 <tr><td><code>DELETE /services/{name}/backups/{backup}</code></td><td>admin</td><td>Delete one</td></tr>
 <tr><td><code>GET /services/{name}/actions</code></td><td>operator</td><td>The actions of the service's <code>actions.yml</code>: name, icon, color, confirm, description. Never the command</td></tr>

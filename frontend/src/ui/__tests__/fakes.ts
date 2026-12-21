@@ -66,6 +66,7 @@ export function fakeGateways() {
       listContainers: vi.fn().mockResolvedValue([aContainer()]),
       getFiles: vi.fn().mockResolvedValue({ 'docker-compose.yml': 'services: {}', '.env': 'A=1' }),
       auditSecrets: vi.fn().mockResolvedValue([]),
+      auditSecretFiles: vi.fn().mockResolvedValue([]),
       listDeploys: vi.fn().mockResolvedValue([]),
       getDiff: vi.fn().mockResolvedValue({ deployedCommit: null, hasChanges: false, lines: [] }),
     },

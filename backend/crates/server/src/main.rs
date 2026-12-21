@@ -85,11 +85,12 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
         clock: clock.clone(),
     });
     let compose = Arc::new(ComposeCli::new("docker"));
+    let secret_files = Arc::new(SopsFiles::new(config.work_dir.clone(), "sops"));
     let deployer = Arc::new(Deployer::new(DeployDeps {
         catalog: catalog.clone(),
         compose: compose.clone(),
         secrets: secrets.clone(),
-        files: Arc::new(SopsFiles::new(config.work_dir.clone(), "sops")),
+        files: secret_files.clone(),
         notifier: notifier.clone(),
         migrator,
         git: git.clone(),
@@ -155,6 +156,7 @@ fn build(config: Config) -> Result<App, Box<dyn std::error::Error>> {
             catalog.clone(),
             docker.clone(),
             secrets,
+            secret_files,
             clock.clone(),
         )),
         statuses,

@@ -1,5 +1,7 @@
 //! Ported from tests/unit/test_injector.py and test_bw_manager.py
-use git_compose_domain::secrets::{Placeholder, VaultItem, externalize, find_placeholders, inject};
+use git_compose_domain::secrets::{
+    Placeholder, VaultItem, externalize, find_placeholders, inject, references,
+};
 
 fn placeholder(item: &str, field: &str) -> Placeholder {
     Placeholder {
@@ -115,4 +117,22 @@ fn a_file_without_placeholders_is_unchanged() {
     let result = externalize("image: nginx # ${TZ}", lookup).unwrap();
     assert_eq!(result.content, "image: nginx # ${TZ}");
     assert!(result.variables.is_empty());
+}
+
+#[test]
+fn finds_every_way_to_read_a_variable() {
+    assert!(references("image: $TAG", "TAG"));
+    assert!(references("image: ${TAG}", "TAG"));
+    assert!(references("image: ${TAG:-latest}", "TAG"));
+    assert!(references("image: ${TAG?missing}", "TAG"));
+    assert!(references("a: $TAG\nb: 1", "TAG"));
+}
+
+#[test]
+fn does_not_mistake_other_text_for_a_reference() {
+    assert!(!references("image: ${TAG_OLD}", "TAG"));
+    assert!(!references("image: $TAGS", "TAG"));
+    assert!(!references("echo $$TAG", "TAG"));
+    assert!(!references("TAG: 1", "TAG"));
+    assert!(!references("cost: 5$", "TAG"));
 }

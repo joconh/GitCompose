@@ -58,6 +58,7 @@ curl -b jar http://localhost:8000/api/v1/services
 | `GET /services/{name}/containers` | viewer | Containers |
 | `GET /services/{name}/files` | operator | Configuration files, as stored in Git |
 | `GET /services/{name}/secrets` | operator | Which placeholders resolve; never the values |
+| `GET /services/{name}/secrets/files` | operator | Each `*.sops.env` file of the service, whether it decrypts (`error` says why not), and its variable names with `used`, whether the compose file reads them; never the values |
 | `GET /services/{name}/backups` | viewer | Migration backups |
 | `DELETE /services/{name}/backups/{backup}` | admin | Delete one |
 | `GET /services/{name}/actions` | operator | The actions of the service's `actions.yml`: `name`, `icon`, `color`, `confirm`, `description`. Never the command. `[]` without the file, `422` for an invalid one |

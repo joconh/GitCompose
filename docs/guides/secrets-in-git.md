@@ -58,11 +58,18 @@ and the agent decrypts it at deploy time with a key only it has.
 The image includes `sops`. Only `PATH`, `HOME`, `SOPS_AGE_KEY`,
 `SOPS_AGE_KEY_FILE` and `XDG_CONFIG_HOME` are visible to it.
 
+## Checking the files in the dashboard
+
+The service's **Secrets** tab lists each `*.sops.env` file below the vault
+placeholders. It decrypts every file to show whether the agent's key works (or
+the error `sops` gives), and lists the variable names, never the values. A
+variable the compose file does not read as `$NAME` or `${NAME}` is marked
+**Not used**, which catches leftovers and misspelled names.
+
 ## Limits
 
 - Dotenv files only (`*.sops.env`); YAML or JSON files are not read.
 - age keys (and whatever `sops` finds with those variables); KMS and PGP keys
   need their own credentials, which are not passed on.
-- The secret audit in the dashboard lists vault placeholders, not these files.
 - Anyone who can read the agent's environment or key file can decrypt
   everything in the repository: protect it as you would the vault credentials.

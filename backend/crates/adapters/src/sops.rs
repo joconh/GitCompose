@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use git_compose_application::error::{Error, Result};
-use git_compose_application::ports::SecretFiles;
+use git_compose_application::ports::{SecretFileAudit, SecretFiles};
 use tokio::process::Command;
 
 use crate::blocking;
@@ -141,5 +141,43 @@ impl SecretFiles for SopsFiles {
             }
         }
         Ok(variables)
+    }
+
+    async fn audit(&self, directory: &str) -> Result<Vec<SecretFileAudit>> {
+        let directory = self.root.join(directory);
+        let files = blocking(move || Ok(encrypted_files(&directory))).await?;
+        let mut seen: Vec<String> = Vec::new();
+        let mut audits = Vec::new();
+        for file in files {
+            let name = file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            // The values are dropped here: only the names go further.
+            let (variables, error) = match self.decrypt(&file).await {
+                Ok(values) => {
+                    let mut problem = None;
+                    for key in values.keys() {
+                        if !valid_name(key) {
+                            problem.get_or_insert(format!("`{key}` is not a usable variable name"));
+                        } else if seen.contains(key) {
+                            problem.get_or_insert(format!(
+                                "{key} is defined by more than one encrypted file"
+                            ));
+                        }
+                    }
+                    seen.extend(values.keys().cloned());
+                    (values.into_keys().collect(), problem)
+                }
+                Err(error) => (Vec::new(), Some(error.to_string())),
+            };
+            audits.push(SecretFileAudit {
+                file: name,
+                variables,
+                error,
+            });
+        }
+        Ok(audits)
     }
 }
