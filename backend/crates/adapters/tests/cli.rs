@@ -423,6 +423,52 @@ async fn refuses_bad_names_duplicates_and_what_sops_refuses() {
 }
 
 #[tokio::test]
+async fn audits_each_encrypted_file_without_failing_on_one_bad_file() {
+    use git_compose_application::ports::SecretFiles;
+    let (root, scripts) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    encrypted(
+        root.path(),
+        "web/a.sops.env",
+        r#"{"API_KEY": "s3cret", "PORT": 1}"#,
+    );
+    encrypted(
+        root.path(),
+        "web/b.sops.env",
+        r#"{"API_KEY": "again", "1BAD": "x"}"#,
+    );
+    encrypted(root.path(), "web/bad.sops.env", "{}");
+    encrypted(root.path(), "web/plain.env", r#"{"NOT": "read"}"#);
+    let audits = sops(root.path(), scripts.path())
+        .audit("web")
+        .await
+        .unwrap();
+    let files: Vec<_> = audits.iter().map(|a| a.file.as_str()).collect();
+    assert_eq!(files, ["a.sops.env", "b.sops.env", "bad.sops.env"]);
+    assert_eq!(audits[0].variables, ["API_KEY", "PORT"]);
+    assert_eq!(audits[0].error, None);
+    // The second file reuses a name and has an unusable one.
+    assert!(audits[1].error.is_some());
+    // A file sops refuses is reported, and the others are still checked.
+    assert!(audits[2].variables.is_empty());
+    assert!(
+        audits[2]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("Failed to get the data key")
+    );
+    // Values never leave the adapter.
+    assert!(!format!("{audits:?}").contains("s3cret"));
+    assert!(
+        sops(root.path(), scripts.path())
+            .audit("nothing")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn sops_does_not_see_the_agents_settings_and_is_stopped_when_it_hangs() {
     use git_compose_application::ports::SecretFiles;
     let (root, scripts) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

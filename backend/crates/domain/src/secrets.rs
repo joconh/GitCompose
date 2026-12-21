@@ -133,3 +133,33 @@ impl VaultItem {
         }
     }
 }
+
+/// Whether a compose file reads the variable `name`: `$NAME`, `${NAME}` or
+/// `${NAME:-default}` and the like. `$$` is Compose's way to write a literal
+/// `$`, so `$$NAME` is not a reference.
+pub fn references(content: &str, name: &str) -> bool {
+    let bytes = content.as_bytes();
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'$' {
+            i += 1;
+            continue;
+        }
+        if bytes.get(i + 1) == Some(&b'$') {
+            i += 2;
+            continue;
+        }
+        let braced = bytes.get(i + 1) == Some(&b'{');
+        let start = i + 1 + usize::from(braced);
+        let end = bytes[start..]
+            .iter()
+            .position(|b| !is_name(*b))
+            .map_or(bytes.len(), |n| start + n);
+        if &content[start..end] == name {
+            return true;
+        }
+        i = start;
+    }
+    false
+}

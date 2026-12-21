@@ -388,6 +388,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/services/{name}/secrets/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["secret_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -733,8 +749,17 @@ export interface components {
             placeholder: string;
             status: components["schemas"]["SecretStatus"];
         };
+        SecretFileDto: {
+            error?: string | null;
+            file: string;
+            variables: components["schemas"]["SecretVariableDto"][];
+        };
         /** @enum {string} */
         SecretStatus: "found" | "missing";
+        SecretVariableDto: {
+            name: string;
+            used: boolean;
+        };
         ServiceDto: {
             last_updated?: string | null;
             name: string;
@@ -1443,6 +1468,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecretDto"][];
+                };
+            };
+        };
+    };
+    secret_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretFileDto"][];
                 };
             };
         };

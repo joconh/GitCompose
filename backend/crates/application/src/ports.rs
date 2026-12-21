@@ -348,6 +348,18 @@ pub trait SecretFiles: Send + Sync {
     /// The variables in the encrypted files of a service directory (relative
     /// to the work tree). Empty if the directory has none.
     async fn variables(&self, directory: &str) -> Result<Vec<(String, String)>>;
+    /// Each encrypted file of the directory, checked by decrypting it. A file
+    /// that cannot be read is reported, not an error. Never carries values.
+    async fn audit(&self, directory: &str) -> Result<Vec<SecretFileAudit>>;
+}
+
+/// What decrypting one encrypted file showed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretFileAudit {
+    pub file: String,
+    /// Names only, sorted.
+    pub variables: Vec<String>,
+    pub error: Option<String>,
 }
 
 #[async_trait]

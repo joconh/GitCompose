@@ -24,7 +24,9 @@ pub use deploy::{DeployDeps, Deployer};
 pub use heal::Healer;
 pub use history::{ComposeDiff, DeployLog};
 pub use images::{ImageUpdates, ServiceUpdate};
-pub use inspect::{ContainerView, Inspector, SecretAudit, ServiceView};
+pub use inspect::{
+    ContainerView, Inspector, SecretAudit, SecretFileView, SecretVariable, ServiceView,
+};
 pub use migrate::{DatabaseDriver, MigrationDeps, MigrationPlan, Migrator, PostgresDriver};
 pub use operate::ContainerOperator;
 pub use prune::Pruner;

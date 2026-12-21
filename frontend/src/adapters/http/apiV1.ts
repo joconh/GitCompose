@@ -185,6 +185,10 @@ export function apiV1(http: HttpClient, onUnauthorized: () => void): HttpGateway
           status: s.status, error: s.error ?? null,
         }))
       },
+      async auditSecretFiles(service) {
+        const dtos = await call<Dto['SecretFileDto'][]>(http.get(`${serviceUrl(service)}/secrets/files`))
+        return dtos.map((f) => ({ file: f.file, variables: f.variables, error: f.error ?? null }))
+      },
     },
     containers: {
       async perform(containerId, action) {

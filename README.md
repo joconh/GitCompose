@@ -81,7 +81,7 @@ npm run api:types      # after changing the API
 Images are published to the GitHub container registry:
 
 ```bash
-docker pull ghcr.io/joconh/gitcompose:1.5.0   # a version, or :latest
+docker pull ghcr.io/joconh/gitcompose:1.5.1   # a version, or :latest
 ```
 
 A release is started by hand. A maintainer raises `version` under
@@ -93,7 +93,7 @@ points `latest` at it. Tick `dry_run` to build the image without publishing anyt
 To check a signature:
 
 ```bash
-cosign verify ghcr.io/joconh/gitcompose:1.5.0 \
+cosign verify ghcr.io/joconh/gitcompose:1.5.1 \
   --certificate-identity-regexp '^https://github.com/joconh/GitCompose/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

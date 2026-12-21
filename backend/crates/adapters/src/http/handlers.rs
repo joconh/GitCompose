@@ -133,6 +133,15 @@ pub async fn secrets(
     Ok(each(state.inspector.audit_secrets(&name).await?))
 }
 
+#[utoipa::path(get, path = "/api/v1/services/{name}/secrets/files",
+    params(("name" = String, Path)), responses((status = 200, body = Vec<SecretFileDto>)))]
+pub async fn secret_files(
+    State(state): State<ApiState>,
+    Path(name): Path<String>,
+) -> Response<Vec<SecretFileDto>> {
+    Ok(each(state.inspector.audit_secret_files(&name).await?))
+}
+
 #[utoipa::path(get, path = "/api/v1/services/{name}/deploys",
     params(("name" = String, Path)),
     responses((status = 200, body = Vec<DeployDto>), (status = 404, body = ErrorBody)))]

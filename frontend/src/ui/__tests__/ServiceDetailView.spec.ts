@@ -86,6 +86,37 @@ describe('ServiceDetailView', () => {
     expect(wrapper.text()).toContain('Not found')
   })
 
+  it('lists the encrypted files with what they hold and what is unused', async () => {
+    const fakes = fakeGateways()
+    fakes.gateways.inspector.auditSecretFiles.mockResolvedValue([
+      { file: 'app.sops.env', variables: [{ name: 'API_KEY', used: true }, { name: 'LEFTOVER', used: false }], error: null },
+      { file: 'bad.sops.env', variables: [], error: 'Failed to get the data key' },
+    ])
+    const { wrapper } = await render(ServiceDetailView, { path, fakes })
+    await button(wrapper, 'Secrets').trigger('click')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('app.sops.env')
+    expect(text).toContain('Decrypts')
+    expect(text).toContain('LEFTOVER')
+    expect(text).toContain('Not used')
+    expect(text).toContain('Cannot decrypt')
+    expect(text).toContain('Failed to get the data key')
+    expect(text).not.toContain('No secrets detected')
+  })
+
+  it('still shows the vault secrets when the encrypted files cannot be read', async () => {
+    const fakes = fakeGateways()
+    fakes.gateways.inspector.auditSecrets.mockResolvedValue([
+      { placeholder: '<bw:a:b>', itemId: 'a', field: 'b', status: 'found', error: null },
+    ])
+    fakes.gateways.inspector.auditSecretFiles.mockRejectedValue(new Error('boom'))
+    const { wrapper } = await render(ServiceDetailView, { path, fakes })
+    await button(wrapper, 'Secrets').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Found')
+  })
+
   it('has an Actions tab only when the service defines actions', async () => {
     const { wrapper: without } = await render(ServiceDetailView, { path })
     expect(without.findAll('button').some((b) => b.text() === 'Actions')).toBe(false)

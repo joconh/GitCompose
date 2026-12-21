@@ -117,6 +117,13 @@ describe('API v1 adapter', () => {
       [{ placeholder: '<bw:a:b>', itemId: 'a', field: 'b', status: 'found', error: null }])
   })
 
+  it('reads the encrypted files of a service', async () => {
+    const http = client([{ file: 'a.sops.env', variables: [{ name: 'K', used: false }] }])
+    await expect(api(http).inspector.auditSecretFiles('web')).resolves.toEqual(
+      [{ file: 'a.sops.env', variables: [{ name: 'K', used: false }], error: null }])
+    expect(http.get).toHaveBeenCalledWith('/api/v1/services/web/secrets/files')
+  })
+
   it('uses the v1 routes for changes', async () => {
     const http = client()
     const gateways = api(http)

@@ -3,8 +3,8 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use git_compose_application::ports::StatsSample;
 use git_compose_application::{
-    Backup, ComposeDiff, ContainerView, Outcome, Plan, SecretAudit, ServiceSync, ServiceUpdate,
-    ServiceView, SyncStatus,
+    Backup, ComposeDiff, ContainerView, Outcome, Plan, SecretAudit, SecretFileView, ServiceSync,
+    ServiceUpdate, ServiceView, SyncStatus,
 };
 use git_compose_domain::actions::{Action, ActionRun};
 use git_compose_domain::deploy::DeployRecord;
@@ -240,6 +240,36 @@ impl From<SecretAudit> for SecretDto {
                 SecretStatus::Missing
             },
             error: audit.error,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SecretVariableDto {
+    name: String,
+    used: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SecretFileDto {
+    file: String,
+    variables: Vec<SecretVariableDto>,
+    error: Option<String>,
+}
+
+impl From<SecretFileView> for SecretFileDto {
+    fn from(view: SecretFileView) -> Self {
+        Self {
+            file: view.file,
+            variables: view
+                .variables
+                .into_iter()
+                .map(|v| SecretVariableDto {
+                    name: v.name,
+                    used: v.used,
+                })
+                .collect(),
+            error: view.error,
         }
     }
 }

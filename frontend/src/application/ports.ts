@@ -4,7 +4,7 @@ import type { Backup } from '../domain/backup'
 import type { Deploy } from '../domain/deploy'
 import type { ComposeDiff } from '../domain/diff'
 import type { Container, ContainerAction } from '../domain/container'
-import type { SecretAudit } from '../domain/secret'
+import type { SecretAudit, SecretFileAudit } from '../domain/secret'
 import type { Service } from '../domain/service'
 import type { ContainerStats } from '../domain/stats'
 import type { ServiceSync, SyncPreview } from '../domain/sync'
@@ -31,6 +31,7 @@ export interface ServiceInspector {
   listContainers(service: string): Promise<Container[]>
   getFiles(service: string): Promise<Record<string, string>>
   auditSecrets(service: string): Promise<SecretAudit[]>
+  auditSecretFiles(service: string): Promise<SecretFileAudit[]>
   /** Newest first. */
   listDeploys(service: string): Promise<Deploy[]>
   /** The compose file in Git against the one last deployed. */

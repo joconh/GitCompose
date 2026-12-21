@@ -184,6 +184,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("post", "/api/v1/services/web/resume", "operator"),
     ("get", "/api/v1/services/web/files", "operator"),
     ("get", "/api/v1/services/web/secrets", "operator"),
+    ("get", "/api/v1/services/web/secrets/files", "operator"),
     ("get", "/api/v1/services/web/diff", "operator"),
     ("get", "/api/v1/services/web/actions", "operator"),
     ("get", "/api/v1/services/web/actions/runs", "operator"),

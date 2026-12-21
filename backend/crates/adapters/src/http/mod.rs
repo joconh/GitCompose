@@ -154,6 +154,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/services/{name}/resume", post(handlers::resume))
         .route("/services/{name}/files", get(handlers::files))
         .route("/services/{name}/secrets", get(handlers::secrets))
+        .route(
+            "/services/{name}/secrets/files",
+            get(handlers::secret_files),
+        )
         .route("/services/{name}/diff", get(handlers::diff))
         .route("/services/{name}/actions", get(handlers::actions))
         .route("/services/{name}/actions/runs", get(handlers::action_runs))
@@ -257,6 +261,7 @@ pub fn router(state: ApiState) -> Router {
         handlers::containers,
         handlers::files,
         handlers::secrets,
+        handlers::secret_files,
         handlers::deploys,
         handlers::diff,
         handlers::backups,
